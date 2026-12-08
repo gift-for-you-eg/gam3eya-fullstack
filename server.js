@@ -34,13 +34,17 @@ function normalizeCode(raw) {
     .replace(/[^A-Z0-9]/g, '');
 }
 
+// Codes already taken by other circles. `skip` leaves out the circle being
+// written (or one member of it), so a member's own code never counts as a
+// collision with itself.
 function collectUsedCodes(circles, skip) {
   const used = new Set();
   for (const c of circles) {
+    const skipCircle = skip && skip.circleId === c.id && !skip.memberId;
+    if (skipCircle) continue;
     for (const m of c.members || []) {
-      if (m.memberCode && !(skip && skip.circleId === c.id && skip.memberId === m.id)) {
-        used.add(m.memberCode);
-      }
+      if (skip && skip.memberId && skip.circleId === c.id && skip.memberId === m.id) continue;
+      if (m.memberCode) used.add(m.memberCode);
     }
   }
   return used;
@@ -69,17 +73,21 @@ function isPaidForPeriod(member, index) {
   return Boolean(raw);
 }
 
-// Give every member a code, keeping existing ones. Returns true when it wrote.
+// Give every member a code, keeping the ones they already have. Only a missing,
+// malformed or duplicated code is replaced. Returns true when it wrote.
 function ensureMemberCodes(circle, usedCodes) {
-  let changed = false;
   const used = usedCodes || new Set();
+  let changed = false;
   for (const m of circle.members || []) {
-    if (!m.memberCode || !/^[A-Z0-9]{6,16}$/.test(m.memberCode) || used.has(m.memberCode)) {
-      if (m.memberCode && used.has(m.memberCode)) used.delete(m.memberCode);
-      m.memberCode = uniqueCode(used);
-      changed = true;
+    const current = typeof m.memberCode === 'string' ? m.memberCode : '';
+    const valid = /^[A-Z0-9]{6,16}$/.test(current);
+    if (valid && !used.has(current)) {
+      used.add(current);
+      continue;
     }
+    m.memberCode = uniqueCode(used);
     used.add(m.memberCode);
+    changed = true;
   }
   return changed;
 }
@@ -395,9 +403,8 @@ app.get('/api/circles', authMiddleware, async (req, res) => {
   try {
     const circles = await dbGetCirclesByUser(req.user.id);
     // Older circles predate member codes: give those members one now and save.
-    const used = collectUsedCodes(circles);
     for (const circle of circles) {
-      if (ensureMemberCodes(circle, used)) {
+      if (ensureMemberCodes(circle, collectUsedCodes(circles, { circleId: circle.id }))) {
         await dbUpsertCircle(circle, req.user.id);
       }
     }
@@ -420,7 +427,7 @@ app.put('/api/circles/:id', authMiddleware, async (req, res) => {
     // The client never has to invent codes: the server assigns any missing one
     // and returns the saved circle so the browser shows the same codes.
     const all = await dbGetAllCircles();
-    ensureMemberCodes(circle, collectUsedCodes(all));
+    ensureMemberCodes(circle, collectUsedCodes(all, { circleId: circle.id }));
     const ok = await dbUpsertCircle(circle, req.user.id);
     if (!ok) return res.status(403).json({ error: 'غير مصرح لك بتعديل هذه الجمعية' });
     res.json({ ok: true, circle });
