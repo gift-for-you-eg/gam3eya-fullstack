@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
@@ -11,6 +12,158 @@ const JWT_SECRET = process.env.JWT_SECRET || 'change-this-secret-key-in-producti
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ---------------------------------------------------------------------------
+// Member access codes
+// Alphabet has no look-alike characters (no 0/O/1/I/L) so a code can be read
+// out on WhatsApp and typed back without mistakes.
+// ---------------------------------------------------------------------------
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const CODE_LENGTH = 8;
+
+function randomCode() {
+  const bytes = crypto.randomBytes(CODE_LENGTH);
+  let out = '';
+  for (let i = 0; i < CODE_LENGTH; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  return out;
+}
+
+function normalizeCode(raw) {
+  return String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+function collectUsedCodes(circles, skip) {
+  const used = new Set();
+  for (const c of circles) {
+    for (const m of c.members || []) {
+      if (m.memberCode && !(skip && skip.circleId === c.id && skip.memberId === m.id)) {
+        used.add(m.memberCode);
+      }
+    }
+  }
+  return used;
+}
+
+function uniqueCode(used) {
+  for (let i = 0; i < 50; i++) {
+    const code = randomCode();
+    if (!used.has(code)) return code;
+  }
+  // Practically unreachable; keep growing the code rather than looping forever.
+  let code = randomCode();
+  while (used.has(code)) code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
+  return code;
+}
+
+function getShare(m) {
+  const sh = Number(m && m.share);
+  return Number.isFinite(sh) && sh > 0 ? sh : 1;
+}
+
+function isPaidForPeriod(member, index) {
+  const raw = member && member.paidMonths ? member.paidMonths[index] : null;
+  if (!raw) return false;
+  if (typeof raw === 'object') return Boolean(raw.paid);
+  return Boolean(raw);
+}
+
+// Give every member a code, keeping existing ones. Returns true when it wrote.
+function ensureMemberCodes(circle, usedCodes) {
+  let changed = false;
+  const used = usedCodes || new Set();
+  for (const m of circle.members || []) {
+    if (!m.memberCode || !/^[A-Z0-9]{6,16}$/.test(m.memberCode) || used.has(m.memberCode)) {
+      if (m.memberCode && used.has(m.memberCode)) used.delete(m.memberCode);
+      m.memberCode = uniqueCode(used);
+      changed = true;
+    }
+    used.add(m.memberCode);
+  }
+  return changed;
+}
+
+// Everything a member is allowed to see about their own place in the circle.
+// Deliberately built field by field: no other member's name, phone, amount or
+// payment ever enters this object.
+function buildMemberView(circle, member) {
+  const members = circle.members || [];
+  const totalPeriods = members.length;
+  const currentPeriodIndex = Math.max(0, Math.min(Number(circle.selectedMonthIndex) || 0, Math.max(0, totalPeriods - 1)));
+  const paidPeriods = [];
+  for (let i = 0; i < totalPeriods; i++) {
+    if (isPaidForPeriod(member, i)) paidPeriods.push(i);
+  }
+  const turn = Number(member.turn) || 0;
+  return {
+    circle: {
+      name: circle.name,
+      installment: circle.installment,
+      frequency: circle.frequency || 'monthly',
+      startMonth: circle.startMonth,
+      totalPeriods,
+      currentPeriodIndex
+    },
+    member: {
+      name: member.name,
+      turn,
+      share: getShare(member),
+      installmentDue: Math.round((Number(circle.installment) || 0) * getShare(member)),
+      payoutPeriodIndex: Math.max(0, turn - 1),
+      paidThisPeriod: paidPeriods.includes(currentPeriodIndex),
+      paidPeriods,
+      periodsLeft: Math.max(0, totalPeriods - (currentPeriodIndex + 1)),
+      periodsUntilPayout: Math.max(0, turn - 1 - currentPeriodIndex)
+    }
+  };
+}
+
+function findMemberByCode(circles, code) {
+  const wanted = normalizeCode(code);
+  if (!wanted) return null;
+  for (const c of circles) {
+    for (const m of c.members || []) {
+      if (m.memberCode && m.memberCode === wanted) return { circle: c, member: m };
+    }
+  }
+  return null;
+}
+
+function findMemberByTrackToken(circles, token) {
+  const wanted = String(token || '').trim();
+  if (!wanted) return null;
+  for (const c of circles) {
+    for (const m of c.members || []) {
+      if (m.trackToken && m.trackToken === wanted) return { circle: c, member: m };
+    }
+  }
+  return null;
+}
+
+// Simple brute-force guard for the public code lookup.
+const codeAttempts = new Map();
+const CODE_WINDOW_MS = 10 * 60 * 1000;
+const CODE_MAX_FAILS = 30;
+
+function codeLookupBlocked(ip) {
+  const rec = codeAttempts.get(ip);
+  if (!rec) return false;
+  if (Date.now() - rec.firstAt > CODE_WINDOW_MS) {
+    codeAttempts.delete(ip);
+    return false;
+  }
+  return rec.fails >= CODE_MAX_FAILS;
+}
+
+function noteCodeFailure(ip) {
+  const rec = codeAttempts.get(ip);
+  if (!rec || Date.now() - rec.firstAt > CODE_WINDOW_MS) {
+    codeAttempts.set(ip, { fails: 1, firstAt: Date.now() });
+  } else {
+    rec.fails += 1;
+  }
+}
 
 // Database Abstraction: PostgreSQL when DATABASE_URL is set, SQLite fallback locally
 let pgPool = null;
@@ -108,11 +261,23 @@ async function dbGetAllCircles() {
   return sqliteDb.prepare('SELECT data_json FROM circles').all().map((r) => JSON.parse(r.data_json));
 }
 
+async function dbGetCircleOwnedBy(circleId, userId) {
+  if (pgPool) {
+    const res = await pgPool.query('SELECT data_json, user_id FROM circles WHERE id = $1', [circleId]);
+    const row = res.rows[0];
+    if (!row || Number(row.user_id) !== Number(userId)) return null;
+    return JSON.parse(row.data_json);
+  }
+  const row = sqliteDb.prepare('SELECT data_json, user_id FROM circles WHERE id = ?').get(circleId);
+  if (!row || Number(row.user_id) !== Number(userId)) return null;
+  return JSON.parse(row.data_json);
+}
+
 async function dbUpsertCircle(circle, userId) {
   const json = JSON.stringify(circle);
   if (pgPool) {
     const existing = await pgPool.query('SELECT user_id FROM circles WHERE id = $1', [circle.id]);
-    if (existing.rows[0] && existing.rows[0].user_id !== userId) return false;
+    if (existing.rows[0] && Number(existing.rows[0].user_id) !== Number(userId)) return false;
     await pgPool.query(
       `INSERT INTO circles (id, user_id, name, installment, start_month, selected_month_index, data_json, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
@@ -128,7 +293,7 @@ async function dbUpsertCircle(circle, userId) {
     return true;
   }
   const existing = sqliteDb.prepare('SELECT user_id FROM circles WHERE id = ?').get(circle.id);
-  if (existing && existing.user_id !== userId) return false;
+  if (existing && Number(existing.user_id) !== Number(userId)) return false;
   if (existing) {
     sqliteDb.prepare(`UPDATE circles SET name = ?, installment = ?, start_month = ?, selected_month_index = ?, data_json = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`)
       .run(circle.name, circle.installment, circle.startMonth || '2026-12', circle.selectedMonthIndex || 0, json, circle.id, userId);
@@ -187,12 +352,13 @@ app.post('/api/auth/register', async (req, res) => {
       payoutDelivered: {},
       logs: [{ text: 'تم إنشاء حسابك وتجهيز أول جمعية', time: 'الآن' }],
       members: [
-        { id: 'm1', name, phone: '', share: 1, turn: 1, trackToken: 'tk_' + Math.random().toString(36).slice(2, 10), paidMonths: {} },
-        { id: 'm2', name: 'مشترك 2', phone: '', share: 1, turn: 2, trackToken: 'tk_' + Math.random().toString(36).slice(2, 10), paidMonths: {} },
-        { id: 'm3', name: 'مشترك 3', phone: '', share: 1, turn: 3, trackToken: 'tk_' + Math.random().toString(36).slice(2, 10), paidMonths: {} },
-        { id: 'm4', name: 'مشترك 4', phone: '', share: 1, turn: 4, trackToken: 'tk_' + Math.random().toString(36).slice(2, 10), paidMonths: {} }
+        { id: 'm1', name, phone: '', share: 1, turn: 1, memberCode: randomCode(), trackToken: 'tk_' + crypto.randomBytes(5).toString('hex'), paidMonths: {} },
+        { id: 'm2', name: 'مشترك 2', phone: '', share: 1, turn: 2, memberCode: randomCode(), trackToken: 'tk_' + crypto.randomBytes(5).toString('hex'), paidMonths: {} },
+        { id: 'm3', name: 'مشترك 3', phone: '', share: 1, turn: 3, memberCode: randomCode(), trackToken: 'tk_' + crypto.randomBytes(5).toString('hex'), paidMonths: {} },
+        { id: 'm4', name: 'مشترك 4', phone: '', share: 1, turn: 4, memberCode: randomCode(), trackToken: 'tk_' + crypto.randomBytes(5).toString('hex'), paidMonths: {} }
       ]
     };
+    ensureMemberCodes(starterData);
 
     await dbUpsertCircle(starterData, userId);
     const token = jwt.sign({ id: userId, name, email }, JWT_SECRET, { expiresIn: '30d' });
@@ -228,6 +394,13 @@ app.get('/api/auth/me', authMiddleware, (req, res) => {
 app.get('/api/circles', authMiddleware, async (req, res) => {
   try {
     const circles = await dbGetCirclesByUser(req.user.id);
+    // Older circles predate member codes: give those members one now and save.
+    const used = collectUsedCodes(circles);
+    for (const circle of circles) {
+      if (ensureMemberCodes(circle, used)) {
+        await dbUpsertCircle(circle, req.user.id);
+      }
+    }
     res.json({ circles });
   } catch (err) {
     console.error(err);
@@ -241,9 +414,16 @@ app.put('/api/circles/:id', authMiddleware, async (req, res) => {
     if (!circle || !circle.id || !circle.name) {
       return res.status(400).json({ error: 'بيانات الجمعية غير مكتملة' });
     }
+    if (circle.id !== req.params.id) {
+      return res.status(400).json({ error: 'معرّف الجمعية غير متطابق' });
+    }
+    // The client never has to invent codes: the server assigns any missing one
+    // and returns the saved circle so the browser shows the same codes.
+    const all = await dbGetAllCircles();
+    ensureMemberCodes(circle, collectUsedCodes(all));
     const ok = await dbUpsertCircle(circle, req.user.id);
     if (!ok) return res.status(403).json({ error: 'غير مصرح لك بتعديل هذه الجمعية' });
-    res.json({ ok: true });
+    res.json({ ok: true, circle });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'تعذر حفظ الجمعية' });
@@ -260,27 +440,64 @@ app.delete('/api/circles/:id', authMiddleware, async (req, res) => {
   }
 });
 
-// Public Read-Only Member Tracking Endpoint (masks other members' phones)
+// Regenerate one member's code (organizer only). The old code stops working.
+app.post('/api/circles/:id/members/:memberId/regenerate-code', authMiddleware, async (req, res) => {
+  try {
+    const circle = await dbGetCircleOwnedBy(req.params.id, req.user.id);
+    if (!circle) return res.status(404).json({ error: 'الجمعية غير موجودة' });
+    const member = (circle.members || []).find((m) => m.id === req.params.memberId);
+    if (!member) return res.status(404).json({ error: 'المشترك غير موجود' });
+
+    const all = await dbGetAllCircles();
+    const used = collectUsedCodes(all, { circleId: circle.id, memberId: member.id });
+    const code = uniqueCode(used);
+    member.memberCode = code;
+
+    const ok = await dbUpsertCircle(circle, req.user.id);
+    if (!ok) return res.status(403).json({ error: 'غير مصرح لك بتعديل هذه الجمعية' });
+    res.json({ ok: true, code, memberId: member.id, circle });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'تعذر تجديد الكود' });
+  }
+});
+
+// Member view by personal code. Returns ONLY that member's own data.
+app.get('/api/member/:code', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (codeLookupBlocked(ip)) {
+      return res.status(429).json({ error: 'محاولات كثيرة، جرّب تاني بعد شوية' });
+    }
+    const code = normalizeCode(req.params.code);
+    if (code.length < 6) {
+      noteCodeFailure(ip);
+      return res.status(404).json({ error: 'الكود غير صحيح، اسأل المنظم عن كودك' });
+    }
+    const circles = await dbGetAllCircles();
+    const hit = findMemberByCode(circles, code);
+    if (!hit) {
+      noteCodeFailure(ip);
+      return res.status(404).json({ error: 'الكود غير صحيح، اسأل المنظم عن كودك' });
+    }
+    codeAttempts.delete(ip);
+    res.json(buildMemberView(hit.circle, hit.member));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'تعذر تحميل بياناتك' });
+  }
+});
+
+// Old member links (?track=tk_...) keep working, but now they return the same
+// own-data-only payload instead of the whole circle.
 app.get('/api/track/:token', async (req, res) => {
   try {
-    const token = String(req.params.token || '').trim();
-    if (!token) return res.status(404).json({ error: 'رابط غير صالح' });
+    res.set('Cache-Control', 'no-store');
     const circles = await dbGetAllCircles();
-    for (const c of circles) {
-      const target = (c.members || []).find((m) => m.trackToken === token);
-      if (target) {
-        const sanitized = {
-          ...c,
-          members: c.members.map((m) => ({
-            ...m,
-            phone: m.id === target.id ? m.phone : '',
-            trackToken: undefined
-          }))
-        };
-        return res.json({ circle: sanitized, memberId: target.id });
-      }
-    }
-    return res.status(404).json({ error: 'رابط المتابعة غير موجود أو منتهي' });
+    const hit = findMemberByTrackToken(circles, req.params.token);
+    if (!hit) return res.status(404).json({ error: 'رابط المتابعة غير موجود أو منتهي' });
+    res.json(buildMemberView(hit.circle, hit.member));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'تعذر تحميل بيانات المتابعة' });
