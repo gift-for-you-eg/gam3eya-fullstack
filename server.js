@@ -29,6 +29,7 @@ app.use((req, res, next) => {
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
+    "worker-src 'self' blob:",
   ].join('; '));
   next();
 });
