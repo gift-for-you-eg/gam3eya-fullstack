@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gam3eyti.up.railway.app/sitemap.xml
