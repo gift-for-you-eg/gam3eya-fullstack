@@ -14,6 +14,7 @@
   <meta property="og:description" content="حاسبة الجمعية أونلاين مجانًا بالجنيه المصري: أسماء الأعضاء، أدوار القبض، مين دفع ومين لسه." />
   <meta property="og:url" content="https://gam3eyti.up.railway.app/" />
   <link rel="stylesheet" href="/tailwind.css" />
+  <script defer src="/qrcode.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script defer src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
@@ -26,6 +27,15 @@
     }
     .tabular-nums {
       font-variant-numeric: tabular-nums;
+    }
+    input[type=number]::-webkit-outer-spin-button,
+    input[type=number]::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type=number] {
+      -moz-appearance: textfield;
+      appearance: textfield;
     }
   </style>
 </head>
@@ -147,6 +157,14 @@
         </div>
       </div>
 
+      <div id="mp-arrears-card" class="hidden rounded-2xl p-4 border bg-rose-50 border-rose-200 text-rose-900 items-start gap-3">
+        <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0 mt-0.5"></i>
+        <div class="min-w-0">
+          <p class="text-sm font-extrabold">عليك متأخرات</p>
+          <p id="mp-arrears-sub" class="text-[11px] font-semibold mt-0.5 leading-relaxed">—</p>
+        </div>
+      </div>
+
       <p class="text-[11px] text-slate-500 font-semibold text-center leading-relaxed px-2">
         دي بياناتك انت بس. لو فيه أي غلط في اسمك أو دورك، كلّم منظم الجمعية.
       </p>
@@ -180,6 +198,10 @@
           <button id="open-member-view-btn" type="button" title="وضع متابعة المشترك (للقراءة فقط)" class="manager-only inline-flex items-center gap-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs sm:text-sm font-bold px-3 py-2 rounded-xl transition-all">
             <i data-lucide="eye" class="w-4 h-4"></i>
             <span class="hidden md:inline">عرض كمشترك</span>
+          </button>
+          <button id="open-share-btn" type="button" title="مشاركة الجمعية بكود QR وواتساب" class="manager-only inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs sm:text-sm font-bold px-3 py-2 rounded-xl transition-all">
+            <i data-lucide="qr-code" class="w-4 h-4"></i>
+            <span class="hidden md:inline">مشاركة الجمعية</span>
           </button>
           <button id="export-json-btn" type="button" title="تصدير نسخة احتياطية" class="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold px-3 py-2 rounded-xl transition-all">
             <i data-lucide="download" class="w-4 h-4"></i>
@@ -262,6 +284,7 @@
         </div>
         <div id="kpi-collection-pct" class="text-xl sm:text-2xl font-extrabold text-sky-700 tabular-nums">0%</div>
         <div id="kpi-collection-sub" class="text-xs text-slate-500 mt-1 font-semibold tabular-nums">0 / 0 ج.م</div>
+        <div id="kpi-arrears-sub" class="text-[11px] text-rose-700 mt-1 font-extrabold tabular-nums"></div>
       </div>
     </section>
 
@@ -301,6 +324,10 @@
               المستحق للقبض: <span id="banner-recipient-name" class="text-indigo-700">—</span>
               <span class="text-sm font-bold text-slate-600">(<span id="banner-payout-amount" class="tabular-nums">0 ج.م</span>)</span>
             </p>
+            <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+              <span id="banner-collected" class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold tabular-nums"></span>
+              <span id="banner-arrears" class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-extrabold tabular-nums hidden"></span>
+            </div>
           </div>
         </div>
         <button id="toggle-payout-delivered-btn" type="button" class="manager-only inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0"></button>
@@ -315,7 +342,8 @@
           </div>
           <select id="payment-status-filter" aria-label="تصفية حسب الدفع" class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm font-bold text-slate-700 outline-none">
             <option value="all">الكل</option>
-            <option value="paid">دفع القسط</option>
+            <option value="paid">دفع القسط كامل</option>
+            <option value="partial">دفع جزء وناقص</option>
             <option value="unpaid">لم يدفع بعد</option>
           </select>
         </div>
@@ -596,30 +624,53 @@
     </div>
   </div>
 
-  <!-- Modal: Record Payment Method & Date -->
+  <!-- Modal: تسجيل دفع (كامل أو جزء) -->
   <div id="record-payment-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative max-h-[92vh] overflow-y-auto">
       <button type="button" data-close-modal="record-payment-modal" aria-label="إغلاق" class="close-modal-btn absolute left-4 top-4 p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-100">
         <i data-lucide="x" class="w-5 h-5"></i>
       </button>
-      <h3 class="font-extrabold text-lg text-slate-900 mb-1">توثيق سداد القسط</h3>
-      <p id="pay-modal-subtitle" class="text-xs text-slate-500 mb-4">—</p>
-      <form id="record-payment-form" class="space-y-4">
+      <h3 class="font-extrabold text-lg text-slate-900 mb-1">تسجيل دفع</h3>
+      <p id="pay-modal-subtitle" class="text-xs text-slate-500 mb-3">—</p>
+
+      <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2 text-xs sm:text-sm">
+        <div class="flex items-center justify-between"><span class="text-slate-600 font-semibold">القسط</span><span id="pay-sum-due" class="font-extrabold text-slate-900 tabular-nums">—</span></div>
+        <div class="flex items-center justify-between"><span class="text-slate-600 font-semibold">المدفوع للشهر ده</span><span id="pay-sum-paid" class="font-extrabold text-emerald-700 tabular-nums">—</span></div>
+        <div class="flex items-center justify-between"><span class="text-slate-600 font-semibold">الفاضل</span><span id="pay-sum-remaining" class="font-extrabold text-rose-700 tabular-nums">—</span></div>
+        <div id="pay-sum-arrears-row" class="hidden justify-between items-center border-t border-slate-200 pt-2"><span class="text-slate-600 font-semibold">متأخرات شهور فاتت</span><span id="pay-sum-arrears" class="font-extrabold text-rose-700 tabular-nums">—</span></div>
+      </div>
+
+      <form id="record-payment-form" class="space-y-3.5 mt-4">
         <input id="pay-member-id" type="hidden" />
+        <input id="pay-period-index" type="hidden" />
         <div>
-          <label for="pay-method" class="block text-xs font-bold text-slate-700 mb-1.5">وسيلة الدفع</label>
-          <select id="pay-method" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold outline-none">
-            <option value="كاش">كاش (نقدي)</option>
-            <option value="إنستاباي">إنستاباي (InstaPay)</option>
-            <option value="فودافون كاش">فودافون كاش</option>
-            <option value="تحويل بنكي">تحويل بنكي</option>
-          </select>
+          <label for="pay-amount" class="block text-xs font-bold text-slate-700 mb-1.5">المبلغ اللي دفعه دلوقتي (ج.م)</label>
+          <input id="pay-amount" type="number" inputmode="decimal" min="0" step="any" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 outline-none text-xl font-extrabold tabular-nums text-center" />
+          <p id="pay-preview" class="text-[11px] text-slate-500 font-bold mt-1.5 text-center">—</p>
         </div>
-        <div>
-          <label for="pay-date" class="block text-xs font-bold text-slate-700 mb-1.5">تاريخ السداد</label>
-          <input id="pay-date" type="date" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:border-indigo-500 outline-none text-sm" />
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-pay-quick="remaining" class="pay-quick-btn flex-1 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-extrabold transition-all">الفاضل</button>
+          <button type="button" data-pay-quick="half" class="pay-quick-btn flex-1 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-extrabold transition-all">النص</button>
+          <button type="button" data-pay-quick="all" class="pay-quick-btn flex-1 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-extrabold transition-all">الكل</button>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="pay-method" class="block text-xs font-bold text-slate-700 mb-1.5">وسيلة الدفع</label>
+            <select id="pay-method" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold outline-none">
+              <option value="كاش">كاش (نقدي)</option>
+              <option value="إنستاباي">إنستاباي (InstaPay)</option>
+              <option value="فودافون كاش">فودافون كاش</option>
+              <option value="تحويل بنكي">تحويل بنكي</option>
+            </select>
+          </div>
+          <div>
+            <label for="pay-date" class="block text-xs font-bold text-slate-700 mb-1.5">تاريخ السداد</label>
+            <input id="pay-date" type="date" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-500 outline-none text-sm" />
+          </div>
         </div>
         <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl transition-all text-sm">تأكيد وتوثيق الدفع</button>
+        <button id="pay-clear-btn" type="button" class="hidden w-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold py-2.5 rounded-xl transition-all text-xs">مسح الدفع المسجل للشهر ده</button>
+        <p class="text-[11px] text-slate-500 font-semibold leading-relaxed">لو دفع جزء، الباقي بيفضل عليه ويظهر مع المتأخرات. اللي بتكتبه بيتزاد على اللي متسجل، ومش بيعدي قيمة القسط.</p>
       </form>
     </div>
   </div>
@@ -681,6 +732,34 @@
     </div>
   </div>
 
+  <!-- Modal: مشاركة الجمعية بكود QR وواتساب -->
+  <div id="share-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative max-h-[92vh] overflow-y-auto text-center">
+      <button type="button" data-close-modal="share-modal" aria-label="إغلاق" class="close-modal-btn absolute left-4 top-4 p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-100">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+      <h3 class="font-extrabold text-lg text-slate-900 mb-1">مشاركة الجمعية</h3>
+      <p id="share-circle-name" class="text-xs text-slate-500 font-bold mb-3">—</p>
+      <img id="share-qr-img" alt="كود QR للينك الجمعية" src="" style="width:100%;max-width:330px;height:auto;display:block;margin:0 auto;border:1px solid #e2e8f0;border-radius:18px;padding:10px;background:#ffffff" />
+      <p class="text-[11px] text-slate-500 font-semibold leading-relaxed mt-3 px-1">صوّر الكود أو احفظه وابعته للمشتركين. أي حد يفتحه بكاميرا الموبايل هيوصل لصفحة جمعيتي ويكتب الكود اللي وصله منك.</p>
+      <div id="share-link-text" dir="ltr" class="mt-2 px-2 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-600 break-all"></div>
+      <div class="grid grid-cols-1 gap-2 mt-3">
+        <button id="share-save-qr-btn" type="button" class="inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm transition-all">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>احفظ الكود كصورة</span>
+        </button>
+        <button id="share-wa-btn" type="button" class="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm transition-all">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          <span>ابعت اللينك على واتساب</span>
+        </button>
+        <button id="share-copy-btn" type="button" class="inline-flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 rounded-xl text-xs sm:text-sm transition-all">
+          <i data-lucide="copy" class="w-4 h-4"></i>
+          <span>انسخ اللينك</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Payment Receipt -->
   <div id="receipt-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
     <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative">
@@ -700,6 +779,7 @@
         <div class="flex justify-between"><span class="text-slate-500 font-semibold">المبلغ المدفوع:</span><span id="rcpt-amount" class="font-extrabold text-emerald-700 tabular-nums">—</span></div>
         <div class="flex justify-between"><span class="text-slate-500 font-semibold">وسيلة الدفع:</span><span id="rcpt-method" class="font-bold text-slate-800">—</span></div>
         <div class="flex justify-between"><span class="text-slate-500 font-semibold">تاريخ السداد:</span><span id="rcpt-date" class="font-bold text-slate-800" dir="ltr">—</span></div>
+        <div id="rcpt-remaining-row" class="hidden justify-between border-t border-slate-200 pt-2"><span class="text-slate-500 font-semibold">فاضل عليه:</span><span id="rcpt-remaining" class="font-extrabold text-rose-700 tabular-nums">—</span></div>
       </div>
       <div class="grid grid-cols-2 gap-2">
         <button id="download-receipt-png-btn" type="button" class="inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs sm:text-sm transition-all">
@@ -833,11 +913,74 @@
       return Number.isFinite(sh) && sh > 0 ? sh : 1;
     }
 
-    function getPaymentInfo(m, mIdx) {
+    // كل دفعة بقت مبلغ مش علامة ✓. الشكل القديم (true/false) لسه مقروء:
+    // true = دفع القسط كامل، false أو مفيش = صفر.
+    function getMemberDue(circle, m) {
+      return Math.max(0, Math.round((Number(circle && circle.installment) || 0) * getMemberShare(m)));
+    }
+
+    function getPaymentInfo(circle, m, mIdx) {
+      const due = getMemberDue(circle, m);
       const raw = m && m.paidMonths ? m.paidMonths[mIdx] : null;
-      if (!raw) return { paid: false, method: '', date: '' };
-      if (typeof raw === 'object') return { paid: Boolean(raw.paid), method: raw.method || 'كاش', date: raw.date || '' };
-      return { paid: Boolean(raw), method: 'كاش', date: '' };
+      let amount = 0;
+      let method = 'كاش';
+      let date = '';
+      if (raw === true) amount = due;
+      else if (typeof raw === 'number' && Number.isFinite(raw)) amount = raw;
+      else if (raw && typeof raw === 'object') {
+        amount = typeof raw.amount === 'number' && Number.isFinite(raw.amount) ? raw.amount : (raw.paid ? due : 0);
+        method = raw.method || 'كاش';
+        date = raw.date || '';
+      }
+      if (!Number.isFinite(amount) || amount < 0) amount = 0;
+      if (due > 0 && amount > due) amount = due;
+      amount = Math.round(amount);
+      return { due, amount, remaining: Math.max(0, due - amount), paid: due > 0 && amount >= due, method, date };
+    }
+
+    function setPaymentAmount(circle, m, mIdx, amount, method, date) {
+      const due = getMemberDue(circle, m);
+      let v = Math.round(Number(amount) || 0);
+      if (!Number.isFinite(v) || v < 0) v = 0;
+      if (due > 0 && v > due) v = due;
+      m.paidMonths = m.paidMonths || {};
+      if (v <= 0) {
+        delete m.paidMonths[mIdx];
+        return;
+      }
+      const prev = getPaymentInfo(circle, m, mIdx);
+      m.paidMonths[mIdx] = {
+        paid: due > 0 && v >= due,
+        amount: v,
+        method: method || prev.method || 'كاش',
+        date: date || prev.date || new Date().toISOString().slice(0, 10)
+      };
+    }
+
+    function getCollectedForPeriod(circle, mIdx) {
+      return (circle.members || []).reduce((sum, m) => sum + getPaymentInfo(circle, m, mIdx).amount, 0);
+    }
+
+    // قيمة القبض الشهري = القسط × كل الأسهم
+    function getPeriodTarget(circle) {
+      const totalShares = (circle.members || []).reduce((sum, m) => sum + getMemberShare(m), 0);
+      return Math.round((Number(circle.installment) || 0) * totalShares);
+    }
+
+    // فلوس لسه على العضو من شهور قبل الشهر الحالي
+    function getArrears(circle, m, uptoIdx) {
+      let amount = 0;
+      let periods = 0;
+      const limit = Math.max(0, Math.min(Number(uptoIdx) || 0, (circle.members || []).length));
+      for (let i = 0; i < limit; i++) {
+        const info = getPaymentInfo(circle, m, i);
+        if (info.remaining > 0) { amount += info.remaining; periods += 1; }
+      }
+      return { amount, periods };
+    }
+
+    function getTotalArrears(circle, uptoIdx) {
+      return (circle.members || []).reduce((sum, m) => sum + getArrears(circle, m, uptoIdx).amount, 0);
     }
 
     function getPeriodLabel(circle, offset) {
@@ -858,7 +1001,7 @@
       const dueCount = Math.max(1, (circle.selectedMonthIndex || 0) + 1);
       let paidOnTime = 0;
       for (let i = 0; i < dueCount; i++) {
-        if (getPaymentInfo(m, i).paid) paidOnTime++;
+        if (getPaymentInfo(circle, m, i).paid) paidOnTime++;
       }
       return Math.round((paidOnTime / dueCount) * 100);
     }
@@ -914,12 +1057,10 @@
 
       const monthName = getPeriodLabel(circle, mIdx);
       const recipient = circle.members.find((m) => m.turn === mIdx + 1);
-      const collectedAmount = circle.members.reduce((sum, m) => {
-        const info = getPaymentInfo(m, mIdx);
-        return sum + (info.paid ? Math.round(circle.installment * getMemberShare(m)) : 0);
-      }, 0);
+      const collectedAmount = getCollectedForPeriod(circle, mIdx);
       const pct = payoutTotal > 0 ? Math.round((collectedAmount / payoutTotal) * 100) : 0;
       const isDelivered = Boolean(circle.payoutDelivered && circle.payoutDelivered[mIdx]);
+      const arrearsTotal = getTotalArrears(circle, mIdx);
 
       document.getElementById('kpi-payout-total').textContent = formatCurrency(payoutTotal);
       document.getElementById('kpi-members-count').textContent = `${count} مشترك (${totalShares} سهم)`;
@@ -930,18 +1071,17 @@
       document.getElementById('kpi-collection-pct').textContent = `${pct}%`;
       document.getElementById('kpi-collection-sub').textContent = `${formatCurrency(collectedAmount)} / ${formatCurrency(payoutTotal)}`;
 
-      // Late payers check (unpaid in months prior to mIdx)
+      const arrearsKpi = document.getElementById('kpi-arrears-sub');
+      if (arrearsKpi) arrearsKpi.textContent = arrearsTotal > 0 ? `متأخرات قبل الشهر ده: ${formatCurrency(arrearsTotal)}` : '';
+
+      // Late payers: anyone still owing money on an earlier period
       const lateBanner = document.getElementById('late-alert-banner');
       if (mIdx > 0) {
-        const lateMembers = circle.members.filter((m) => {
-          for (let i = 0; i < mIdx; i++) {
-            if (!getPaymentInfo(m, i).paid) return true;
-          }
-          return false;
-        });
+        const lateMembers = circle.members.filter((m) => getArrears(circle, m, mIdx).amount > 0);
         if (lateMembers.length > 0) {
+          const lateTotal = lateMembers.reduce((sum, m) => sum + getArrears(circle, m, mIdx).amount, 0);
           document.getElementById('late-alert-text').textContent =
-            `يوجد ${lateMembers.length} مشترك لديه أقساط غير مدفوعة في أشهر سابقة (${lateMembers.map((x) => x.name).join('، ')}).`;
+            `${lateMembers.length} مشترك عليهم متأخرات بقيمة ${formatCurrency(lateTotal)} من شهور سابقة (${lateMembers.map((x) => x.name).join('، ')}).`;
           lateBanner.classList.remove('hidden');
         } else {
           lateBanner.classList.add('hidden');
@@ -954,6 +1094,18 @@
       document.getElementById('banner-month-name').textContent = `${getFreqUnitLabel(circle)} ${mIdx + 1} — ${monthName}`;
       document.getElementById('banner-recipient-name').textContent = recipient ? recipient.name : '—';
       document.getElementById('banner-payout-amount').textContent = formatCurrency(payoutTotal);
+
+      const collectedChip = document.getElementById('banner-collected');
+      if (collectedChip) collectedChip.textContent = `اتحصّل ${formatCurrency(collectedAmount)} من ${formatCurrency(payoutTotal)}`;
+      const arrearsChip = document.getElementById('banner-arrears');
+      if (arrearsChip) {
+        if (arrearsTotal > 0) {
+          arrearsChip.textContent = `متأخرات الشهور اللي فاتت ${formatCurrency(arrearsTotal)}`;
+          arrearsChip.classList.remove('hidden');
+        } else {
+          arrearsChip.classList.add('hidden');
+        }
+      }
 
       const deliverBtn = document.getElementById('toggle-payout-delivered-btn');
       if (isDelivered) {
@@ -974,12 +1126,13 @@
 
       const sorted = [...circle.members].sort((a, b) => a.turn - b.turn);
       const filtered = sorted.filter((m) => {
-        const isPaid = getPaymentInfo(m, mIdx).paid;
+        const info = getPaymentInfo(circle, m, mIdx);
         const matchSearch = !q || m.name.toLowerCase().includes(q) || (m.phone || '').includes(q);
         const matchStatus =
           appState.statusFilter === 'all' ||
-          (appState.statusFilter === 'paid' && isPaid) ||
-          (appState.statusFilter === 'unpaid' && !isPaid);
+          (appState.statusFilter === 'paid' && info.paid) ||
+          (appState.statusFilter === 'partial' && info.amount > 0 && !info.paid) ||
+          (appState.statusFilter === 'unpaid' && info.amount === 0);
         return matchSearch && matchStatus;
       });
 
@@ -993,15 +1146,29 @@
 
       empty.classList.add('hidden');
       const isReadOnly = Boolean(appState.viewAsMemberId);
+
+      const payButtonClass = (state) => {
+        if (state === 'full') return 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200';
+        if (state === 'part') return 'bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200';
+        return 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100';
+      };
+      const payButtonIcon = (state) => (state === 'full' ? 'check-circle-2' : state === 'part' ? 'plus-circle' : 'clock');
+
       tbody.innerHTML = filtered.map((m) => {
-        const payInfo = getPaymentInfo(m, mIdx);
-        const isPaid = payInfo.paid;
+        const info = getPaymentInfo(circle, m, mIdx);
+        const arrears = getArrears(circle, m, mIdx);
+        const state = info.amount <= 0 ? 'none' : (info.paid ? 'full' : 'part');
         const share = getMemberShare(m);
         const shareLabel = getShareLabel(share);
-        const memberDue = Math.round(circle.installment * share);
         const isRecipient = m.turn === mIdx + 1;
         const turnMonth = getPeriodLabel(circle, m.turn - 1);
         const isViewed = appState.viewAsMemberId === m.id;
+        const payLabel = state === 'full' ? 'دفع القسط' : state === 'part' ? `كمّل (${formatCurrency(info.remaining)})` : 'لم يدفع';
+        const paySub = state === 'full'
+          ? `${formatCurrency(info.amount)}${info.method ? ' • ' + info.method : ''}${info.date ? ' • ' + info.date : ''}`
+          : state === 'part'
+            ? `دفع ${formatCurrency(info.amount)} من ${formatCurrency(info.due)}`
+            : `القسط ${formatCurrency(info.due)}`;
 
         return `
           <tr class="${isViewed ? 'bg-sky-50/80' : isRecipient ? 'bg-amber-50/60' : 'hover:bg-slate-50'} transition-colors">
@@ -1012,8 +1179,9 @@
               <div class="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
                 <span>${m.name}</span>
                 <span class="px-2 py-0.5 rounded-md ${getCommitmentScore(circle, m) === 100 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'} text-[10px] font-extrabold">التزام ${getCommitmentScore(circle, m)}%</span>
-                ${shareLabel ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-extrabold">${shareLabel} (${formatCurrency(memberDue)})</span>` : ''}
+                ${shareLabel ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-extrabold">${shareLabel} (${formatCurrency(info.due)})</span>` : ''}
                 ${isRecipient ? '<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[11px] font-extrabold">صاحب القبض</span>' : ''}
+                ${arrears.amount > 0 ? `<span class="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-extrabold tabular-nums">متأخرات ${formatCurrency(arrears.amount)}</span>` : ''}
               </div>
               ${m.note ? `<span class="text-[11px] text-slate-500 font-semibold block mt-0.5">${m.note}</span>` : ''}
             </td>
@@ -1028,19 +1196,15 @@
               </div>
             </td>
             <td class="py-3.5 px-4">
-              <button type="button" data-toggle-pay="${m.id}" ${isReadOnly ? 'disabled' : ''} class="toggle-pay-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                isPaid
-                  ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                  : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-              } ${isReadOnly ? 'opacity-80 cursor-default' : ''}">
-                <i data-lucide="${isPaid ? 'check-circle-2' : 'clock'}" class="w-3.5 h-3.5"></i>
-                <span>${isPaid ? 'دفع القسط' : 'لم يدفع'}</span>
+              <button type="button" data-toggle-pay="${m.id}" ${isReadOnly ? 'disabled' : ''} class="toggle-pay-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${payButtonClass(state)} ${isReadOnly ? 'opacity-80 cursor-default' : ''}">
+                <i data-lucide="${payButtonIcon(state)}" class="w-3.5 h-3.5"></i>
+                <span>${payLabel}</span>
               </button>
-              ${isPaid && (payInfo.method || payInfo.date) ? `<span class="block text-[10px] text-slate-500 font-semibold mt-1">${payInfo.method}${payInfo.date ? ' • ' + payInfo.date : ''}</span>` : ''}
+              <span class="block text-[10px] font-semibold mt-1 ${state === 'part' ? 'text-amber-800' : 'text-slate-500'}">${paySub}</span>
             </td>
             <td class="py-3.5 px-4 text-center">
               <div class="inline-flex items-center justify-center gap-1">
-                ${isPaid ? `<button type="button" data-receipt-member="${m.id}" title="إيصال السداد" class="receipt-member-btn p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition-all">
+                ${info.amount > 0 ? `<button type="button" data-receipt-member="${m.id}" title="إيصال السداد" class="receipt-member-btn p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition-all">
                   <i data-lucide="receipt" class="w-4 h-4"></i>
                 </button>` : ''}
                 <button type="button" data-statement-member="${m.id}" title="كشف حساب المشترك" class="statement-member-btn p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-all">
@@ -1064,17 +1228,18 @@
 
       if (mobileCards) {
         mobileCards.innerHTML = filtered.map((m) => {
-          const payInfo = getPaymentInfo(m, mIdx);
-          const isPaid = payInfo.paid;
+          const info = getPaymentInfo(circle, m, mIdx);
+          const arrears = getArrears(circle, m, mIdx);
+          const state = info.amount <= 0 ? 'none' : (info.paid ? 'full' : 'part');
           const share = getMemberShare(m);
           const shareLabel = getShareLabel(share);
-          const memberDue = Math.round(circle.installment * share);
           const isRecipient = m.turn === mIdx + 1;
           const turnMonth = getPeriodLabel(circle, m.turn - 1);
           const isViewed = appState.viewAsMemberId === m.id;
           const score = getCommitmentScore(circle, m);
           const phoneText = (!isReadOnly || isViewed) ? (m.phone || 'من غير رقم') : '••••••••';
           const codeText = m.memberCode ? formatMemberCode(m.memberCode) : '—';
+          const payLabel = state === 'full' ? 'دفع' : state === 'part' ? `كمّل (${formatCurrency(info.remaining)})` : 'لم يدفع';
 
           return `
             <div class="px-3.5 py-3 ${isViewed ? 'bg-sky-50/80' : isRecipient ? 'bg-amber-50/60' : 'bg-white'}">
@@ -1093,12 +1258,14 @@
                     <span class="text-slate-300">|</span>
                     <span class="whitespace-nowrap">قبض: <span class="text-slate-800 font-bold">${turnMonth}</span></span>
                   </div>
+                  <div class="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-extrabold">
+                    <span class="${state === 'full' ? 'text-emerald-700' : state === 'part' ? 'text-amber-800' : 'text-rose-700'} tabular-nums">${state === 'full' ? `دفع ${formatCurrency(info.amount)}` : state === 'part' ? `دفع ${formatCurrency(info.amount)} · فاضل ${formatCurrency(info.remaining)}` : `القسط ${formatCurrency(info.due)}`}</span>
+                    ${arrears.amount > 0 ? `<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 tabular-nums">متأخرات ${formatCurrency(arrears.amount)}</span>` : ''}
+                  </div>
                 </div>
-                <button type="button" data-toggle-pay="${m.id}" ${isReadOnly ? 'disabled' : ''} class="toggle-pay-btn shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold transition-all ${
-                  isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700 border border-rose-200'
-                } ${isReadOnly ? 'opacity-80 cursor-default' : ''}">
-                  <i data-lucide="${isPaid ? 'check-circle-2' : 'clock'}" class="w-3.5 h-3.5"></i>
-                  <span>${isPaid ? 'دفع' : 'لم يدفع'}</span>
+                <button type="button" data-toggle-pay="${m.id}" ${isReadOnly ? 'disabled' : ''} class="toggle-pay-btn shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold transition-all ${payButtonClass(state)} ${isReadOnly ? 'opacity-80 cursor-default' : ''}">
+                  <i data-lucide="${payButtonIcon(state)}" class="w-3.5 h-3.5"></i>
+                  <span>${payLabel}</span>
                 </button>
               </div>
 
@@ -1108,16 +1275,16 @@
                 <button type="button" data-copy-code="${m.id}" title="نسخ الكود" class="copy-code-btn shrink-0 p-1 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
                 <button type="button" data-share-code="${m.id}" title="إرسال الكود على واتساب" class="share-code-btn shrink-0 p-1 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50"><i data-lucide="send" class="w-3.5 h-3.5"></i></button>
                 ${!isReadOnly ? `<button type="button" data-regen-code="${m.id}" title="تجديد الكود" class="regen-code-btn shrink-0 p-1 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i></button>` : ''}
-                ${shareLabel ? `<span class="ms-auto shrink-0 px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-extrabold">${shareLabel} (${formatCurrency(memberDue)})</span>` : ''}
+                ${shareLabel ? `<span class="ms-auto shrink-0 px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-extrabold">${shareLabel} (${formatCurrency(info.due)})</span>` : ''}
               </div>
 
               <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 min-w-0 text-[10px] font-bold">
                   <span class="shrink-0 px-1.5 py-0.5 rounded-md ${score === 100 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">التزام ${score}%</span>
-                  ${isPaid && (payInfo.method || payInfo.date) ? `<span class="text-slate-500 truncate">${payInfo.method}${payInfo.date ? ' • ' + payInfo.date : ''}</span>` : ''}
+                  ${info.amount > 0 && (info.method || info.date) ? `<span class="text-slate-500 truncate">${info.method}${info.date ? ' • ' + info.date : ''}</span>` : ''}
                 </div>
                 <div class="flex items-center gap-0.5 shrink-0">
-                  ${isPaid ? `<button type="button" data-receipt-member="${m.id}" title="إيصال السداد" class="receipt-member-btn p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50"><i data-lucide="receipt" class="w-4 h-4"></i></button>` : ''}
+                  ${info.amount > 0 ? `<button type="button" data-receipt-member="${m.id}" title="إيصال السداد" class="receipt-member-btn p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50"><i data-lucide="receipt" class="w-4 h-4"></i></button>` : ''}
                   <button type="button" data-statement-member="${m.id}" title="كشف حساب" class="statement-member-btn p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"><i data-lucide="file-text" class="w-4 h-4"></i></button>
                   ${!isReadOnly ? `
                   <button type="button" data-copy-track="${m.id}" title="نسخ رابط المتابعة" class="copy-track-btn p-1.5 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50"><i data-lucide="link" class="w-4 h-4"></i></button>
@@ -1135,12 +1302,15 @@
       const circle = getActiveCircle();
       const grid = document.getElementById('schedule-grid');
       const count = circle.members.length;
-      const payoutTotal = circle.installment * count;
+      const payoutTotal = getPeriodTarget(circle);
       const sorted = [...circle.members].sort((a, b) => a.turn - b.turn);
 
       grid.innerHTML = sorted.map((m, idx) => {
         const monthName = getPeriodLabel(circle, idx);
-        const paidCount = circle.members.filter((mem) => getPaymentInfo(mem, idx).paid).length;
+        const collected = getCollectedForPeriod(circle, idx);
+        const remaining = Math.max(0, payoutTotal - collected);
+        const beforeArrears = getTotalArrears(circle, idx);
+        const paidCount = circle.members.filter((mem) => getPaymentInfo(circle, mem, idx).paid).length;
         const isDelivered = Boolean(circle.payoutDelivered && circle.payoutDelivered[idx]);
         const isCurrent = idx === circle.selectedMonthIndex;
 
@@ -1156,8 +1326,13 @@
             </div>
             <div class="flex items-center justify-between pt-2 border-t border-slate-200/80 text-xs">
               <span class="font-bold text-slate-700 tabular-nums">${formatCurrency(payoutTotal)}</span>
-              <span class="text-slate-500 font-semibold">التحصيل: ${paidCount}/${count}</span>
+              <span class="text-slate-500 font-semibold">دفع كامل: ${paidCount}/${count}</span>
             </div>
+            <div class="flex items-center justify-between text-[11px] font-extrabold">
+              <span class="text-emerald-700 tabular-nums">اتحصّل ${formatCurrency(collected)}</span>
+              <span class="${remaining > 0 ? 'text-rose-700' : 'text-emerald-700'} tabular-nums">${remaining > 0 ? `فاضل ${formatCurrency(remaining)}` : 'مكتمل ✓'}</span>
+            </div>
+            ${beforeArrears > 0 ? `<div class="text-[11px] font-extrabold text-rose-700 tabular-nums">متأخرات قبل الشهر ده: ${formatCurrency(beforeArrears)}</div>` : ''}
           </div>
         `;
       }).join('');
@@ -1165,20 +1340,25 @@
 
     function renderAnalytics() {
       const circle = getActiveCircle();
-      const count = circle.members.length;
-      const target = circle.installment * count;
       const mIdx = circle.selectedMonthIndex;
       const monthName = getPeriodLabel(circle, mIdx);
+      const target = getPeriodTarget(circle);
 
       // Update WhatsApp reminder
-      const unpaid = circle.members.filter((m) => !getPaymentInfo(m, mIdx).paid);
+      const unpaid = circle.members.filter((m) => !getPaymentInfo(circle, m, mIdx).paid);
       const recipient = circle.members.find((m) => m.turn === mIdx + 1);
+      const totalArrears = getTotalArrears(circle, mIdx);
       const reminderBox = document.getElementById('whatsapp-reminder-text');
       if (unpaid.length === 0) {
-        reminderBox.value = `تحية طيبة للجميع في ${circle.name} 🌟\nتم بحمد الله تحصيل كامل أقساط شهر ${monthName} (${formatCurrency(target)}) لصالح ${recipient ? recipient.name : 'صاحب الدور'}. شكراً لالتزامكم!`;
+        reminderBox.value = `تحية طيبة للجميع في ${circle.name} 🌟\nتم بحمد الله تحصيل كامل أقساط شهر ${monthName} (${formatCurrency(getCollectedForPeriod(circle, mIdx))}) لصالح ${recipient ? recipient.name : 'صاحب الدور'}. شكراً لالتزامكم!`;
       } else {
-        const namesList = unpaid.map((u) => `- ${u.name}`).join('\n');
-        reminderBox.value = `تذكير لطيف بأقساط ${circle.name} لشهر ${monthName} (قيمة القسط: ${formatCurrency(circle.installment)})\nصاحب الدور هذا الشهر: ${recipient ? recipient.name : '—'}\n\nفي انتظار سداد:\n${namesList}\n\nشكراً لتعاونكم والتزامكم في الموعد.`;
+        const namesList = unpaid.map((u) => {
+          const info = getPaymentInfo(circle, u, mIdx);
+          return info.amount > 0
+            ? `- ${u.name} (دفع ${formatCurrency(info.amount)} وفاضل ${formatCurrency(info.remaining)})`
+            : `- ${u.name} (${formatCurrency(info.due)})`;
+        }).join('\n');
+        reminderBox.value = `تذكير لطيف بأقساط ${circle.name} لشهر ${monthName} (قيمة القسط: ${formatCurrency(circle.installment)})\nصاحب الدور هذا الشهر: ${recipient ? recipient.name : '—'}\n\nفي انتظار سداد:\n${namesList}\n${totalArrears > 0 ? `\nمتأخرات شهور فاتت: ${formatCurrency(totalArrears)}\n` : ''}\nشكراً لتعاونكم والتزامكم في الموعد.`;
       }
 
       // Render Chart
@@ -1186,9 +1366,7 @@
       if (!ctx || typeof Chart === 'undefined') return;
 
       const labels = circle.members.map((_, idx) => `ش${idx + 1}`);
-      const collectedSeries = circle.members.map((_, idx) => {
-        return circle.members.reduce((sum, m) => sum + (getPaymentInfo(m, idx).paid ? Math.round(circle.installment * getMemberShare(m)) : 0), 0);
-      });
+      const collectedSeries = circle.members.map((_, idx) => getCollectedForPeriod(circle, idx));
       const targetSeries = circle.members.map(() => target);
 
       if (appState.chart) {
@@ -1252,22 +1430,23 @@
 
     let currentReceiptData = null;
 
-    function openReceiptModal(memberId) {
+    function openReceiptModal(memberId, periodIdx) {
       const circle = getActiveCircle();
       const m = circle.members.find((x) => x.id === memberId);
       if (!m) return;
-      const mIdx = circle.selectedMonthIndex;
-      const payInfo = getPaymentInfo(m, mIdx);
-      const amount = Math.round(circle.installment * getMemberShare(m));
+      const mIdx = typeof periodIdx === 'number' ? periodIdx : circle.selectedMonthIndex;
+      const info = getPaymentInfo(circle, m, mIdx);
       const period = getPeriodLabel(circle, mIdx);
 
       currentReceiptData = {
         circleName: circle.name,
         memberName: m.name,
         period,
-        amount: formatCurrency(amount),
-        method: payInfo.method || 'كاش',
-        date: payInfo.date || new Date().toISOString().slice(0, 10)
+        amount: formatCurrency(info.amount),
+        due: formatCurrency(info.due),
+        remaining: info.remaining,
+        method: info.method || 'كاش',
+        date: info.date || new Date().toISOString().slice(0, 10)
       };
 
       document.getElementById('rcpt-circle-name').textContent = currentReceiptData.circleName;
@@ -1276,6 +1455,12 @@
       document.getElementById('rcpt-amount').textContent = currentReceiptData.amount;
       document.getElementById('rcpt-method').textContent = currentReceiptData.method;
       document.getElementById('rcpt-date').textContent = currentReceiptData.date;
+
+      const remRow = document.getElementById('rcpt-remaining-row');
+      document.getElementById('rcpt-remaining').textContent = formatCurrency(info.remaining);
+      remRow.className = info.remaining > 0
+        ? 'flex justify-between border-t border-slate-200 pt-2'
+        : 'hidden';
       document.getElementById('receipt-modal').classList.remove('hidden');
     }
 
@@ -1283,31 +1468,42 @@
       const circle = getActiveCircle();
       const m = circle.members.find((x) => x.id === memberId);
       if (!m) return;
-      const totalMonths = circle.members.length;
-      const share = getMemberShare(m);
-      const paidMonthsCount = circle.members.filter((_, idx) => getPaymentInfo(m, idx).paid).length;
-      const paidTotal = Math.round(paidMonthsCount * circle.installment * share);
-      const remainingTotal = Math.max(0, Math.round((totalMonths - paidMonthsCount) * circle.installment * share));
+      const totalPeriods = circle.members.length;
+      const due = getMemberDue(circle, m);
+      let paidTotal = 0;
+      for (let i = 0; i < totalPeriods; i++) paidTotal += getPaymentInfo(circle, m, i).amount;
+      const totalDue = due * totalPeriods;
+      const remainingTotal = Math.max(0, totalDue - paidTotal);
       const isDelivered = Boolean(circle.payoutDelivered && circle.payoutDelivered[m.turn - 1]);
+      const arrears = getArrears(circle, m, circle.selectedMonthIndex);
 
       document.getElementById('stmt-member-name').textContent = m.name;
       const canSeePhone = !appState.viewAsMemberId || appState.viewAsMemberId === m.id;
-      document.getElementById('stmt-member-sub').textContent = `الدور رقم ${m.turn} (${getMonthLabel(circle.startMonth, m.turn - 1)}) • ${canSeePhone ? (m.phone || 'بدون رقم') : 'الرقم مخفي للخصوصية'}`;
+      document.getElementById('stmt-member-sub').textContent = `الدور رقم ${m.turn} (${getMonthLabel(circle.startMonth, m.turn - 1)}) • ${canSeePhone ? (m.phone || 'بدون رقم') : 'الرقم مخفي للخصوصية'}${arrears.amount > 0 ? ` • متأخرات ${formatCurrency(arrears.amount)}` : ''}`;
       document.getElementById('stmt-paid-total').textContent = formatCurrency(paidTotal);
       document.getElementById('stmt-remaining-total').textContent = formatCurrency(remainingTotal);
       document.getElementById('stmt-payout-status').textContent = isDelivered ? 'تم القبض ✓' : `دور ${m.turn}`;
 
       document.getElementById('stmt-months-list').innerHTML = circle.members.map((_, idx) => {
-        const payInfo = getPaymentInfo(m, idx);
-        const paid = payInfo.paid;
+        const info = getPaymentInfo(circle, m, idx);
         const isTurn = m.turn === idx + 1;
+        const stateClass = info.paid
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          : info.amount > 0
+            ? 'bg-amber-50 border-amber-200 text-amber-900'
+            : 'bg-slate-50 border-slate-200 text-slate-600';
+        const valueText = info.paid
+          ? `مدفوع ${formatCurrency(info.amount)}`
+          : info.amount > 0
+            ? `دفع ${formatCurrency(info.amount)} · فاضل ${formatCurrency(info.remaining)}`
+            : 'متبقي';
         return `
-          <div class="p-2.5 rounded-xl border text-xs ${paid ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-slate-50 border-slate-200 text-slate-600'}">
+          <div class="p-2.5 rounded-xl border text-xs ${stateClass}">
             <div class="font-bold flex items-center justify-between">
               <span>${getPeriodLabel(circle, idx)}</span>
               ${isTurn ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-200 text-amber-900">قبض</span>' : ''}
             </div>
-            <div class="mt-1 font-extrabold">${paid ? `مدفوع (${payInfo.method})` : 'متبقي'}</div>
+            <div class="mt-1 font-extrabold">${valueText}</div>
           </div>
         `;
       }).join('');
@@ -1386,16 +1582,35 @@
       const currentLabel = getPeriodLabel(circle, circle.currentPeriodIndex);
       const card = document.getElementById('mp-status-card');
       const icon = document.getElementById('mp-status-icon');
+      const paidAmount = Number(member.paidThisPeriodAmount) || 0;
+      const remaining = Number(member.remainingThisPeriod) || 0;
+      const due = Number(member.installmentDue) || 0;
+
       if (member.paidThisPeriod) {
         card.className = 'rounded-2xl p-4 border flex items-start gap-3 bg-emerald-50 border-emerald-200 text-emerald-900';
         icon.setAttribute('data-lucide', 'check-circle-2');
-        document.getElementById('mp-status-title').textContent = `دفعت قسط ${currentLabel} ✓`;
-        document.getElementById('mp-status-sub').textContent = `تمام، مفيش عليك حاجة الشهر ده.`;
+        document.getElementById('mp-status-title').textContent = `دفعت قسط ${currentLabel} كامل ✓`;
+        document.getElementById('mp-status-sub').textContent = 'تمام، مفيش عليك حاجة الشهر ده.';
+      } else if (paidAmount > 0) {
+        card.className = 'rounded-2xl p-4 border flex items-start gap-3 bg-amber-50 border-amber-200 text-amber-900';
+        icon.setAttribute('data-lucide', 'clock');
+        document.getElementById('mp-status-title').textContent = `دفعت ${formatCurrency(paidAmount)} من ${formatCurrency(due)} لشهر ${currentLabel}`;
+        document.getElementById('mp-status-sub').textContent = `فاضل عليك ${formatCurrency(remaining)}. لما تكمّل هيظهر هنا.`;
       } else {
         card.className = 'rounded-2xl p-4 border flex items-start gap-3 bg-amber-50 border-amber-200 text-amber-900';
         icon.setAttribute('data-lucide', 'clock');
         document.getElementById('mp-status-title').textContent = `لسه متدفعش قسط ${currentLabel}`;
-        document.getElementById('mp-status-sub').textContent = `لما تدفع للمنظم هيعلّم عليه، وحالته هتتغير هنا.`;
+        document.getElementById('mp-status-sub').textContent = `القسط ${formatCurrency(due)}. لما تدفع للمنظم هيعلّم عليه، وحالته هتتغير هنا.`;
+      }
+
+      const arrearsCard = document.getElementById('mp-arrears-card');
+      const arrearsAmount = Number(member.arrearsAmount) || 0;
+      if (arrearsAmount > 0) {
+        arrearsCard.className = 'rounded-2xl p-4 border bg-rose-50 border-rose-200 text-rose-900 flex items-start gap-3';
+        const months = Number(member.arrearsPeriods) || 0;
+        document.getElementById('mp-arrears-sub').textContent = `${formatCurrency(arrearsAmount)} من ${months} ${months === 1 ? 'شهر' : 'شهور'} فاتوا. كلّم منظم الجمعية لو فيه أي غلط.`;
+      } else {
+        arrearsCard.className = 'hidden';
       }
       if (window.lucide) window.lucide.createIcons();
     }
@@ -1409,6 +1624,123 @@
         document.getElementById('auth-screen').classList.remove('hidden');
         document.getElementById('member-code-form').classList.remove('hidden');
       }
+    }
+
+    // ------------------------------------------------------------------
+    // تسجيل دفع كامل أو جزء
+    // ------------------------------------------------------------------
+    let currentPay = { memberId: '', periodIndex: 0 };
+
+    function openPaymentModal(memberId, periodIdx) {
+      const circle = getActiveCircle();
+      const m = circle.members.find((x) => x.id === memberId);
+      if (!m) return;
+      const mIdx = Math.min(Math.max(0, Number(periodIdx) || 0), Math.max(0, circle.members.length - 1));
+      const info = getPaymentInfo(circle, m, mIdx);
+      const arrears = getArrears(circle, m, mIdx);
+      currentPay = { memberId: m.id, periodIndex: mIdx };
+
+      document.getElementById('pay-member-id').value = m.id;
+      document.getElementById('pay-period-index').value = String(mIdx);
+      document.getElementById('pay-modal-subtitle').textContent = `${m.name} — ${getPeriodLabel(circle, mIdx)}`;
+      document.getElementById('pay-sum-due').textContent = formatCurrency(info.due);
+      document.getElementById('pay-sum-paid').textContent = formatCurrency(info.amount);
+      document.getElementById('pay-sum-remaining').textContent = formatCurrency(info.remaining);
+
+      const arrearsRow = document.getElementById('pay-sum-arrears-row');
+      if (arrears.amount > 0) {
+        arrearsRow.className = 'flex justify-between items-center border-t border-slate-200 pt-2';
+        document.getElementById('pay-sum-arrears').textContent =
+          `${formatCurrency(arrears.amount)} (${arrears.periods} ${arrears.periods === 1 ? 'شهر' : 'شهور'})`;
+      } else {
+        arrearsRow.className = 'hidden';
+      }
+
+      const amountInput = document.getElementById('pay-amount');
+      amountInput.value = String(info.remaining > 0 ? info.remaining : info.due);
+      document.getElementById('pay-date').value = new Date().toISOString().slice(0, 10);
+
+      const methodSel = document.getElementById('pay-method');
+      const known = Array.from(methodSel.options).some((o) => o.value === info.method);
+      methodSel.value = known ? info.method : 'كاش';
+
+      document.querySelectorAll('.pay-quick-btn').forEach((btn) => {
+        const kind = btn.dataset.payQuick;
+        const val = kind === 'remaining' ? info.remaining : kind === 'half' ? Math.round(info.remaining / 2) : info.due;
+        const label = kind === 'remaining' ? 'الفاضل' : kind === 'half' ? 'النص' : 'الكل';
+        btn.textContent = `${label} (${formatCurrency(val)})`;
+        btn.dataset.value = String(val);
+        btn.disabled = val <= 0;
+        btn.style.opacity = val <= 0 ? '0.45' : '1';
+      });
+
+      document.getElementById('pay-clear-btn').classList.toggle('hidden', info.amount <= 0);
+      updatePayPreview();
+      document.getElementById('record-payment-modal').classList.remove('hidden');
+      if (window.lucide) window.lucide.createIcons();
+      setTimeout(() => { try { amountInput.focus(); amountInput.select(); } catch (_) {} }, 60);
+    }
+
+    function updatePayPreview() {
+      const circle = getActiveCircle();
+      const m = circle.members.find((x) => x.id === currentPay.memberId);
+      if (!m) return;
+      const info = getPaymentInfo(circle, m, currentPay.periodIndex);
+      const typed = Math.max(0, Math.round(Number(document.getElementById('pay-amount').value) || 0));
+      const after = Math.min(info.due, info.amount + typed);
+      document.getElementById('pay-preview').textContent = after >= info.due
+        ? `هيتسجل: ${formatCurrency(after)} من ${formatCurrency(info.due)} — كامل ✓`
+        : `هيتسجل: ${formatCurrency(after)} من ${formatCurrency(info.due)} — فاضل ${formatCurrency(info.due - after)}`;
+    }
+
+    // ------------------------------------------------------------------
+    // مشاركة الجمعية: كود QR على الموبايل + واتساب (من غير أي خدمة خارجية)
+    // ------------------------------------------------------------------
+    let shareQrDataUrl = '';
+
+    function buildCircleShareLink() {
+      return `${window.location.origin}${window.location.pathname}?join=1`;
+    }
+
+    function drawQr(text, minPx) {
+      if (typeof qrcode !== 'function') return null;
+      const qr = qrcode(0, 'M');
+      qr.addData(text, 'Byte');
+      qr.make();
+      const n = qr.getModuleCount();
+      const quiet = 4;
+      const px = Math.max(3, Math.round((minPx || 640) / (n + quiet * 2)));
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = (n + quiet * 2) * px;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#000000';
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * px, (r + quiet) * px, px, px);
+        }
+      }
+      return canvas;
+    }
+
+    function openShareModal() {
+      const circle = getActiveCircle();
+      const link = buildCircleShareLink();
+      let canvas = null;
+      try { canvas = drawQr(link, 660); } catch (_) { canvas = null; }
+      if (!canvas) { showToast('تعذر توليد الكود، جرّب تحديث الصفحة', 'error'); return; }
+      shareQrDataUrl = canvas.toDataURL('image/png');
+      document.getElementById('share-circle-name').textContent = circle.name;
+      document.getElementById('share-qr-img').src = shareQrDataUrl;
+      document.getElementById('share-link-text').textContent = link;
+      document.getElementById('share-modal').classList.remove('hidden');
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    function buildShareMessage() {
+      const circle = getActiveCircle();
+      return `السلام عليكم 🌿\nدي صفحة جمعية «${circle.name}» على تطبيق جمعيتي.\nافتح اللينك واكتب الكود اللي وصلك من المنظم عشان تشوف دورك وشهر قبضك:\n${buildCircleShareLink()}`;
     }
 
     function renderAll() {
@@ -1530,10 +1862,16 @@
       const urlParams = new URLSearchParams(window.location.search);
       const trackParam = urlParams.get('track');
       const codeParam = urlParams.get('code');
+      const joinParam = urlParams.get('join');
       if (trackParam) {
         loadMemberView(`/api/track/${encodeURIComponent(trackParam)}`);
       } else if (codeParam) {
         loadMemberView(`/api/member/${encodeURIComponent(codeParam)}`);
+      } else if (joinParam && !authToken) {
+        document.getElementById('member-code-form').classList.remove('hidden');
+        const codeInput = document.getElementById('member-code-input');
+        if (codeInput) { try { codeInput.focus(); } catch (_) {} }
+        renderAll();
       } else if (authToken) {
         apiFetch('/api/auth/me')
           .then((res) => setAuthenticatedUser(res.user, authToken))
@@ -1600,13 +1938,22 @@
       document.getElementById('mark-all-paid-btn').addEventListener('click', () => {
         const circle = getActiveCircle();
         const mIdx = circle.selectedMonthIndex;
+        let changed = 0;
         circle.members.forEach((m) => {
-          m.paidMonths = m.paidMonths || {};
-          m.paidMonths[mIdx] = true;
+          const info = getPaymentInfo(circle, m, mIdx);
+          if (info.remaining > 0) {
+            setPaymentAmount(circle, m, mIdx, info.amount + info.remaining, info.method || 'كاش');
+            changed += 1;
+          }
         });
+        if (!changed) {
+          showToast('كل المشتركين دفعوا قسط الشهر ده');
+          return;
+        }
+        logActivity(`تم تسجيل دفع كامل قسط الشهر ${mIdx + 1} لـ ${changed} مشترك`);
         saveState();
         renderAll();
-        showToast('تم تسجيل دفع جميع المشتركين لهذا الشهر');
+        showToast(`تم تسجيل دفع جميع المشتركين لهذا الشهر (${changed})`);
       });
 
       // Table Actions (Toggle Payment / Remove Member)
@@ -1614,22 +1961,7 @@
         const payBtn = e.target.closest('.toggle-pay-btn');
         if (payBtn) {
           if (appState.viewAsMemberId) return;
-          const circle = getActiveCircle();
-          const m = circle.members.find((x) => x.id === payBtn.dataset.togglePay);
-          if (!m) return;
-          const mIdx = circle.selectedMonthIndex;
-          m.paidMonths = m.paidMonths || {};
-          if (getPaymentInfo(m, mIdx).paid) {
-            m.paidMonths[mIdx] = false;
-            logActivity(`تم إلغاء سداد ${m.name} للشهر ${mIdx + 1}`);
-            saveState();
-            renderAll();
-          } else {
-            document.getElementById('pay-member-id').value = m.id;
-            document.getElementById('pay-modal-subtitle').textContent = `${m.name} — ${getMonthLabel(circle.startMonth, mIdx)} (${formatCurrency(Math.round(circle.installment * getMemberShare(m)))})`;
-            document.getElementById('pay-date').value = new Date().toISOString().slice(0, 10);
-            document.getElementById('record-payment-modal').classList.remove('hidden');
-          }
+          openPaymentModal(payBtn.dataset.togglePay, getActiveCircle().selectedMonthIndex);
           return;
         }
 
@@ -1660,7 +1992,7 @@
 
         const rcptBtn = e.target.closest('.receipt-member-btn');
         if (rcptBtn) {
-          openReceiptModal(rcptBtn.dataset.receiptMember);
+          openReceiptModal(rcptBtn.dataset.receiptMember, getActiveCircle().selectedMonthIndex);
           return;
         }
 
@@ -1928,19 +2260,27 @@
       document.getElementById('record-payment-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const id = document.getElementById('pay-member-id').value;
+        const mIdx = Number(document.getElementById('pay-period-index').value) || 0;
+        const typed = Math.round(Number(document.getElementById('pay-amount').value) || 0);
         const method = document.getElementById('pay-method').value;
         const date = document.getElementById('pay-date').value;
         const circle = getActiveCircle();
         const m = circle.members.find((x) => x.id === id);
         if (!m) return;
-        const mIdx = circle.selectedMonthIndex;
-        m.paidMonths = m.paidMonths || {};
-        m.paidMonths[mIdx] = { paid: true, method, date };
-        logActivity(`تم تحصيل قسط ${m.name} (${method})`);
+        if (!typed || typed <= 0) {
+          showToast('اكتب المبلغ اللي دفعه', 'error');
+          return;
+        }
+        const before = getPaymentInfo(circle, m, mIdx);
+        setPaymentAmount(circle, m, mIdx, before.amount + typed, method, date);
+        const after = getPaymentInfo(circle, m, mIdx);
+        logActivity(after.paid
+          ? `تم تحصيل قسط ${m.name} كامل (${formatCurrency(after.amount)} — ${method})`
+          : `تم تسجيل دفع جزء من ${m.name}: ${formatCurrency(after.amount)} من ${formatCurrency(after.due)} — فاضل ${formatCurrency(after.remaining)}`);
         saveState();
         renderAll();
         document.getElementById('record-payment-modal').classList.add('hidden');
-        showToast(`تم توثيق دفع ${m.name} (${method})`);
+        showToast(after.paid ? `تم توثيق دفع ${m.name} كامل` : `اتسجل، فاضل ${formatCurrency(after.remaining)} على ${m.name}`);
       });
 
       // Circle Settings
@@ -2010,7 +2350,7 @@
 
       document.getElementById('copy-receipt-text-btn').addEventListener('click', () => {
         if (!currentReceiptData) return;
-        const txt = `إيصال سداد قسط ✅\nالجمعية: ${currentReceiptData.circleName}\nالمشترك: ${currentReceiptData.memberName}\nالفترة: ${currentReceiptData.period}\nالمبلغ: ${currentReceiptData.amount}\nالوسيلة: ${currentReceiptData.method}\nالتاريخ: ${currentReceiptData.date}`;
+        const txt = `إيصال سداد قسط ✅\nالجمعية: ${currentReceiptData.circleName}\nالمشترك: ${currentReceiptData.memberName}\nالفترة: ${currentReceiptData.period}\nالمبلغ: ${currentReceiptData.amount}\nالقسط: ${currentReceiptData.due}${currentReceiptData.remaining > 0 ? `\nفاضل عليه: ${formatCurrency(currentReceiptData.remaining)}` : ''}\nالوسيلة: ${currentReceiptData.method}\nالتاريخ: ${currentReceiptData.date}`;
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(txt).then(() => showToast('تم نسخ الإيصال للواتساب')).catch(() => fallbackCopy(txt));
         } else {
@@ -2040,6 +2380,8 @@
           `المشترك: ${currentReceiptData.memberName}`,
           `الفترة: ${currentReceiptData.period}`,
           `المبلغ المدفوع: ${currentReceiptData.amount}`,
+          `القسط: ${currentReceiptData.due}`,
+          `فاضل عليه: ${currentReceiptData.remaining > 0 ? formatCurrency(currentReceiptData.remaining) : 'لا شيء ✓'}`,
           `وسيلة الدفع: ${currentReceiptData.method}`,
           `التاريخ: ${currentReceiptData.date}`
         ];
@@ -2059,6 +2401,55 @@
         appState.viewAsMemberId = null;
         renderAll();
         showToast('تمت العودة لوضع المدير');
+      });
+
+      // Payment modal: quick amounts, live preview, clearing a payment
+      document.getElementById('pay-amount').addEventListener('input', updatePayPreview);
+      document.querySelectorAll('.pay-quick-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const inp = document.getElementById('pay-amount');
+          inp.value = String(Number(btn.dataset.value) || 0);
+          updatePayPreview();
+        });
+      });
+      document.getElementById('pay-clear-btn').addEventListener('click', () => {
+        const circle = getActiveCircle();
+        const m = circle.members.find((x) => x.id === document.getElementById('pay-member-id').value);
+        if (!m) return;
+        const mIdx = Number(document.getElementById('pay-period-index').value) || 0;
+        const info = getPaymentInfo(circle, m, mIdx);
+        if (info.amount <= 0) return;
+        if (!window.confirm(`مسح الدفع المسجل لـ ${m.name} في ${getPeriodLabel(circle, mIdx)}؟ (${formatCurrency(info.amount)})`)) return;
+        setPaymentAmount(circle, m, mIdx, 0);
+        logActivity(`تم مسح دفع ${m.name} لشهر ${mIdx + 1}`);
+        saveState();
+        renderAll();
+        document.getElementById('record-payment-modal').classList.add('hidden');
+        showToast('تم مسح الدفع المسجل');
+      });
+
+      // Share circle: QR + WhatsApp
+      document.getElementById('open-share-btn').addEventListener('click', openShareModal);
+      document.getElementById('share-save-qr-btn').addEventListener('click', () => {
+        if (!shareQrDataUrl) return;
+        const a = document.createElement('a');
+        a.href = shareQrDataUrl;
+        a.download = 'qr-circle.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('تم تحميل كود QR');
+      });
+      document.getElementById('share-wa-btn').addEventListener('click', () => {
+        window.open('https://wa.me/?text=' + encodeURIComponent(buildShareMessage()), '_blank', 'noopener');
+      });
+      document.getElementById('share-copy-btn').addEventListener('click', () => {
+        const link = buildCircleShareLink();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).then(() => showToast('تم نسخ لينك الجمعية')).catch(() => showToast(link));
+        } else {
+          showToast(link);
+        }
       });
 
       function fallbackCopy(text) {

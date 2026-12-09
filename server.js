@@ -102,11 +102,78 @@ function getShare(m) {
   return Number.isFinite(sh) && sh > 0 ? sh : 1;
 }
 
-function isPaidForPeriod(member, index) {
+// ---------------------------------------------------------------------------
+// Payments are amounts, not checkmarks. Every member's paidMonths[index] holds
+// { paid, amount, method, date }. Circles saved before this change stored
+// true/false, where true meant the whole installment was paid. Everything below
+// reads both shapes, so a circle written by an older page still works.
+// ---------------------------------------------------------------------------
+const DATA_VERSION = 2;
+
+function memberDue(circle, member) {
+  return Math.max(0, Math.round((Number(circle && circle.installment) || 0) * getShare(member)));
+}
+
+function readPaidEntry(raw, due) {
+  let amount = 0;
+  let method = 'كاش';
+  let date = '';
+  if (raw === true) amount = due;
+  else if (typeof raw === 'number' && Number.isFinite(raw)) amount = raw;
+  else if (raw && typeof raw === 'object') {
+    amount = typeof raw.amount === 'number' && Number.isFinite(raw.amount) ? raw.amount : (raw.paid ? due : 0);
+    method = typeof raw.method === 'string' && raw.method ? raw.method : 'كاش';
+    date = typeof raw.date === 'string' ? raw.date : '';
+  }
+  if (!Number.isFinite(amount) || amount < 0) amount = 0;
+  if (due > 0 && amount > due) amount = due;
+  amount = Math.round(amount);
+  return { amount, method, date, paid: due > 0 && amount >= due };
+}
+
+function isPaidForPeriod(circle, member, index) {
+  const due = memberDue(circle, member);
   const raw = member && member.paidMonths ? member.paidMonths[index] : null;
-  if (!raw) return false;
-  if (typeof raw === 'object') return Boolean(raw.paid);
-  return Boolean(raw);
+  return readPaidEntry(raw, due).paid;
+}
+
+// Rewrites a circle's payments into the amount shape. Idempotent: a circle that
+// is already current comes back unchanged. `previous` is the circle as it is
+// stored right now, used to protect recorded amounts from an older page that
+// only knows "paid / not paid".
+function normalizeCirclePayments(circle, previous) {
+  let changed = false;
+  const prevMembers = new Map(((previous && previous.members) || []).map((m) => [m.id, m]));
+  for (const m of circle.members || []) {
+    const due = memberDue(circle, m);
+    const prev = prevMembers.get(m.id);
+    const src = m.paidMonths && typeof m.paidMonths === 'object' ? m.paidMonths : {};
+    const out = {};
+    for (const key of Object.keys(src)) {
+      const idx = Number(key);
+      const raw = src[key];
+      if (!Number.isInteger(idx) || idx < 0) { changed = true; continue; }
+      let entry = readPaidEntry(raw, due);
+      if (raw === true && prev && prev.paidMonths) {
+        const prevEntry = readPaidEntry(prev.paidMonths[idx], due);
+        if (prevEntry.amount > 0) entry = prevEntry;
+      }
+      if (entry.amount <= 0) continue;
+      const wasAmount = raw && typeof raw === 'object' && typeof raw.amount === 'number';
+      if (!wasAmount || raw.amount !== entry.amount || raw.paid !== entry.paid ||
+          (raw.method || 'كاش') !== entry.method || (raw.date || '') !== entry.date) {
+        changed = true;
+      }
+      out[idx] = { paid: entry.paid, amount: entry.amount, method: entry.method, date: entry.date };
+    }
+    if (Object.keys(out).length !== Object.keys(src).length) changed = true;
+    m.paidMonths = out;
+  }
+  if (Number(circle.dataVersion) !== DATA_VERSION) {
+    circle.dataVersion = DATA_VERSION;
+    changed = true;
+  }
+  return changed;
 }
 
 // Give every member a code, keeping the ones they already have. Only a missing,
@@ -135,10 +202,21 @@ function buildMemberView(circle, member) {
   const members = circle.members || [];
   const totalPeriods = members.length;
   const currentPeriodIndex = Math.max(0, Math.min(Number(circle.selectedMonthIndex) || 0, Math.max(0, totalPeriods - 1)));
+  const due = memberDue(circle, member);
   const paidPeriods = [];
+  let totalPaid = 0;
+  let arrearsAmount = 0;
+  let arrearsPeriods = 0;
   for (let i = 0; i < totalPeriods; i++) {
-    if (isPaidForPeriod(member, i)) paidPeriods.push(i);
+    const entry = readPaidEntry(member.paidMonths ? member.paidMonths[i] : null, due);
+    totalPaid += entry.amount;
+    if (entry.paid) paidPeriods.push(i);
+    if (i < currentPeriodIndex && entry.amount < due) {
+      arrearsAmount += due - entry.amount;
+      arrearsPeriods += 1;
+    }
   }
+  const current = readPaidEntry(member.paidMonths ? member.paidMonths[currentPeriodIndex] : null, due);
   const turn = Number(member.turn) || 0;
   return {
     circle: {
@@ -153,9 +231,15 @@ function buildMemberView(circle, member) {
       name: member.name,
       turn,
       share: getShare(member),
-      installmentDue: Math.round((Number(circle.installment) || 0) * getShare(member)),
+      installmentDue: due,
       payoutPeriodIndex: Math.max(0, turn - 1),
-      paidThisPeriod: paidPeriods.includes(currentPeriodIndex),
+      paidThisPeriod: current.paid,
+      paidThisPeriodAmount: current.amount,
+      remainingThisPeriod: Math.max(0, due - current.amount),
+      arrearsAmount,
+      arrearsPeriods,
+      totalPaid,
+      totalDue: due * totalPeriods,
       paidPeriods,
       periodsLeft: Math.max(0, totalPeriods - (currentPeriodIndex + 1)),
       periodsUntilPayout: Math.max(0, turn - 1 - currentPeriodIndex)
@@ -356,6 +440,111 @@ async function dbDeleteCircle(circleId, userId) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// One-time data migration: paid/unpaid checkmarks become amounts.
+//
+// The original row is copied into circles_backup_v2 BEFORE it is rewritten, in
+// the same transaction, so every migrated circle can be restored from that
+// table. Circles that already carry dataVersion 2 are skipped, so running this
+// twice changes nothing. Any circle that cannot be read is left untouched.
+// ---------------------------------------------------------------------------
+async function migrateCirclesToAmounts() {
+  const version = DATA_VERSION;
+  let migrated = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  const plan = (row) => {
+    let circle;
+    try {
+      circle = JSON.parse(row.data_json);
+    } catch (_) {
+      return { kind: 'failed' };
+    }
+    if (!circle || !Array.isArray(circle.members)) return { kind: 'skipped' };
+    if (Number(circle.dataVersion) >= version) return { kind: 'skipped' };
+    const next = JSON.parse(row.data_json);
+    normalizeCirclePayments(next, null);
+    return { kind: 'migrate', json: JSON.stringify(next) };
+  };
+
+  if (pgPool) {
+    const client = await pgPool.connect();
+    const unreadable = new Set();
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS circles_backup_v2 (
+          id TEXT PRIMARY KEY,
+          user_id INTEGER,
+          data_json TEXT NOT NULL,
+          backed_up_at TIMESTAMP DEFAULT NOW()
+        )`);
+      await client.query('BEGIN');
+      const { rows } = await client.query('SELECT id, user_id, data_json FROM circles');
+      for (const row of rows) {
+        const step = plan(row);
+        if (step.kind === 'failed') { unreadable.add(row.id); failed += 1; continue; }
+        if (step.kind === 'skipped') { skipped += 1; continue; }
+        await client.query(
+          'INSERT INTO circles_backup_v2 (id, user_id, data_json) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING',
+          [row.id, row.user_id, row.data_json]
+        );
+        await client.query('UPDATE circles SET data_json = $1 WHERE id = $2', [step.json, row.id]);
+        migrated += 1;
+      }
+      // Read everything back before committing: nothing is kept unless every
+      // readable circle now carries the new shape.
+      const check = await client.query('SELECT id, data_json FROM circles');
+      for (const row of check.rows) {
+        if (unreadable.has(row.id)) continue;
+        const parsed = JSON.parse(row.data_json);
+        if (Number(parsed.dataVersion) !== version) {
+          throw new Error(`verification failed for circle ${row.id}`);
+        }
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  } else {
+    sqliteDb.exec(`
+      CREATE TABLE IF NOT EXISTS circles_backup_v2 (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER,
+        data_json TEXT NOT NULL,
+        backed_up_at TEXT DEFAULT (datetime('now'))
+      );`);
+    const rows = sqliteDb.prepare('SELECT id, user_id, data_json FROM circles').all();
+    const backupStmt = sqliteDb.prepare('INSERT OR IGNORE INTO circles_backup_v2 (id, user_id, data_json) VALUES (?, ?, ?)');
+    const updateStmt = sqliteDb.prepare('UPDATE circles SET data_json = ? WHERE id = ?');
+    const unreadable = new Set();
+    const run = sqliteDb.transaction(() => {
+      for (const row of rows) {
+        const step = plan(row);
+        if (step.kind === 'failed') { unreadable.add(row.id); failed += 1; continue; }
+        if (step.kind === 'skipped') { skipped += 1; continue; }
+        backupStmt.run(row.id, row.user_id, row.data_json);
+        updateStmt.run(step.json, row.id);
+        migrated += 1;
+      }
+      for (const row of sqliteDb.prepare('SELECT id, data_json FROM circles').all()) {
+        if (unreadable.has(row.id)) continue;
+        const parsed = JSON.parse(row.data_json);
+        if (Number(parsed.dataVersion) !== version) {
+          throw new Error(`verification failed for circle ${row.id}`);
+        }
+      }
+    });
+    run();
+  }
+
+  console.log(`Payments migration: ${migrated} circle(s) migrated, ${skipped} already current, ${failed} unreadable`);
+  return { migrated, skipped, failed };
+}
+
 function authMiddleware(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -403,6 +592,8 @@ app.post('/api/auth/register', async (req, res) => {
       ]
     };
     ensureMemberCodes(starterData);
+    // Store the starter circle in the amount shape like every other circle.
+    normalizeCirclePayments(starterData, null);
 
     await dbUpsertCircle(starterData, userId);
     const token = jwt.sign({ id: userId, name, email }, JWT_SECRET, { expiresIn: '30d' });
@@ -464,6 +655,11 @@ app.put('/api/circles/:id', authMiddleware, async (req, res) => {
     // and returns the saved circle so the browser shows the same codes.
     const all = await dbGetAllCircles();
     ensureMemberCodes(circle, collectUsedCodes(all, { circleId: circle.id }));
+    // Payments are stored as amounts. A page loaded before this change sends
+    // true/false; the stored amount wins so a partial payment is never turned
+    // back into a full one.
+    const previous = await dbGetCircleOwnedBy(circle.id, req.user.id);
+    normalizeCirclePayments(circle, previous);
     const ok = await dbUpsertCircle(circle, req.user.id);
     if (!ok) return res.status(403).json({ error: 'غير مصرح لك بتعديل هذه الجمعية' });
     res.json({ ok: true, circle });
@@ -548,7 +744,15 @@ app.get('/api/track/:token', async (req, res) => {
 });
 
 initDb()
-  .then(() => {
+  .then(async () => {
+    // Data migration runs before the site starts taking requests. If it fails,
+    // the server still starts: the payment code reads the old true/false shape
+    // too, so a failed migration leaves the app working rather than down.
+    try {
+      await migrateCirclesToAmounts();
+    } catch (err) {
+      console.error('Payments migration failed, continuing on the old payment shape:', err.message);
+    }
     app.listen(PORT, () => {
       console.log(`Gam3eya Server running on http://localhost:${PORT}`);
     });
