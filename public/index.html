@@ -267,6 +267,7 @@
         </div>
         <div id="kpi-installment" class="text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums">0 ج.م</div>
         <div id="kpi-duration" class="text-xs text-slate-500 mt-1 font-semibold">المدة: 0 شهر</div>
+        <button id="kpi-installment-edit" type="button" class="manager-only mt-1 text-[11px] font-extrabold text-indigo-700 hover:underline">تعديل القسط ›</button>
       </div>
 
       <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
@@ -350,15 +351,30 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <button id="toggle-codes-btn" type="button" title="إخفاء أكواد الأعضاء من الشاشة" class="manager-only inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs sm:text-sm font-bold transition-all">
+            <i data-lucide="eye-off" class="w-4 h-4"></i>
+            <span>إخفاء الأكواد</span>
+          </button>
           <button id="mark-all-paid-btn" type="button" class="manager-only inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs sm:text-sm font-bold transition-all">
             <i data-lucide="check-check" class="w-4 h-4"></i>
             <span>تحصيل الكل</span>
           </button>
-          <button id="open-add-member-btn" type="button" class="manager-only inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold transition-all">
+          <button id="open-add-member-btn" type="button" class="manager-only inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold shadow-sm transition-all">
             <i data-lucide="user-plus" class="w-4 h-4"></i>
-            <span>إضافة مشترك</span>
+            <span>إضافة مشترك جديد</span>
           </button>
         </div>
+      </div>
+
+      <!-- First-run hint: the starter circle still has placeholder names -->
+      <div id="members-setup-hint" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-3 sm:p-4 flex items-start gap-2.5">
+        <i data-lucide="sparkles" class="w-4 h-4 text-amber-700 shrink-0 mt-0.5"></i>
+        <p class="text-[11px] sm:text-xs font-bold text-amber-900 leading-relaxed flex-1">
+          فيه أسامي تجريبية (<span id="members-setup-hint-names">مشترك 2</span>). اكتب اسم ورقم كل واحد: اضغط على الاسم أو على «أضف رقم» في خانة الموبايل، أو ضيف مشتركينك من «إضافة مشترك جديد».
+        </p>
+        <button id="members-setup-hint-close" type="button" aria-label="إغلاق التنبيه" class="p-1 rounded-lg text-amber-700 hover:bg-amber-100 shrink-0">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
       </div>
 
       <!-- Members Table (Desktop) & Cards (Mobile) -->
@@ -380,8 +396,14 @@
             <tbody id="members-table-body" class="divide-y divide-slate-100"></tbody>
           </table>
         </div>
-        <div id="members-empty" class="hidden text-center py-10 text-slate-500 text-sm font-semibold">
-          لا يوجد مشتركون مطابقون للبحث الحالي
+        <div id="members-empty" class="hidden text-center py-10 px-4">
+          <p id="members-empty-text" class="text-slate-500 text-sm font-semibold">لا يوجد مشتركون مطابقون للبحث الحالي</p>
+        </div>
+        <div class="manager-only p-3 border-t border-slate-100 bg-slate-50/70">
+          <button id="add-member-row-btn" type="button" class="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-dashed border-indigo-300 bg-white hover:bg-indigo-50 text-indigo-700 text-xs sm:text-sm font-extrabold transition-all">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            <span>إضافة مشترك جديد (اسم + موبايل)</span>
+          </button>
         </div>
       </div>
     </section>
@@ -474,7 +496,10 @@
             <option value="2">سهمين (2x)</option>
           </select>
         </div>
-        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl transition-all text-sm">حفظ المشترك</button>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl transition-all text-sm">حفظ المشترك</button>
+          <button id="add-member-save-another" type="button" class="flex-1 bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-bold py-3 rounded-xl transition-all text-sm">حفظ وإضافة تاني</button>
+        </div>
       </form>
     </div>
   </div>
@@ -841,6 +866,7 @@
       searchQuery: '',
       statusFilter: 'all',
       viewAsMemberId: null,
+      hideCodes: (() => { try { return localStorage.getItem('gam3eya_hide_codes') === '1'; } catch (_) { return false; } })(),
       chart: null
     };
 
@@ -1151,7 +1177,8 @@
       const empty = document.getElementById('members-empty');
       const q = appState.searchQuery.trim().toLowerCase();
 
-      const sorted = [...circle.members].sort((a, b) => a.turn - b.turn);
+      const sorted = ([...circle.members].sort((a, b) => a.turn - b.turn))
+        .filter((m) => !appState.viewAsMemberId || m.id === appState.viewAsMemberId);
       const filtered = sorted.filter((m) => {
         const info = getPaymentInfo(circle, m, mIdx);
         const matchSearch = !q || m.name.toLowerCase().includes(q) || (m.phone || '').includes(q);
@@ -1167,6 +1194,12 @@
       if (filtered.length === 0) {
         tbody.innerHTML = '';
         if (mobileCards) mobileCards.innerHTML = '';
+        const emptyText = document.getElementById('members-empty-text');
+        if (emptyText) {
+          emptyText.textContent = circle.members.length === 0
+            ? 'لسه مفيش مشتركين في الجمعية. اضغط «إضافة مشترك جديد» تحت الجدول عشان تضيف أول واحد.'
+            : 'لا يوجد مشتركون مطابقون للبحث الحالي';
+        }
         empty.classList.remove('hidden');
         return;
       }
@@ -1196,6 +1229,14 @@
           : state === 'part'
             ? `دفع ${formatCurrency(info.amount)} من ${formatCurrency(info.due)}`
             : `القسط ${formatCurrency(info.due)}`;
+        const nameHtml = isReadOnly
+          ? `<span>${m.name}</span>`
+          : `<button type="button" data-edit-member="${m.id}" title="اضغط لتعديل الاسم والرقم" class="edit-member-btn hover:text-indigo-700 hover:underline underline-offset-2 decoration-dotted">${m.name}</button>`;
+        const phoneHtml = !isReadOnly
+          ? (m.phone
+              ? `<span class="tabular-nums">${m.phone}</span>`
+              : `<button type="button" data-edit-member="${m.id}" dir="rtl" title="اكتب رقم موبايل المشترك" class="edit-member-btn inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-extrabold hover:bg-indigo-100"><i data-lucide="phone" class="w-3 h-3"></i>أضف رقم</button>`)
+          : (isViewed ? `<span class="tabular-nums">${m.phone || '—'}</span>` : '<span class="text-slate-300 select-none">••••••••</span>');
 
         return `
           <tr class="${isViewed ? 'bg-sky-50/80' : isRecipient ? 'bg-amber-50/60' : 'hover:bg-slate-50'} transition-colors">
@@ -1204,7 +1245,7 @@
             </td>
             <td class="py-3.5 px-4">
               <div class="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
-                <span>${m.name}</span>
+                ${nameHtml}
                 <span class="px-2 py-0.5 rounded-md ${getCommitmentScore(circle, m) === 100 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'} text-[10px] font-extrabold">التزام ${getCommitmentScore(circle, m)}%</span>
                 ${shareLabel ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-extrabold">${shareLabel} (${formatCurrency(info.due)})</span>` : ''}
                 ${isRecipient ? '<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[11px] font-extrabold">صاحب القبض</span>' : ''}
@@ -1212,11 +1253,11 @@
               </div>
               ${m.note ? `<span class="text-[11px] text-slate-500 font-semibold block mt-0.5">${m.note}</span>` : ''}
             </td>
-            <td class="py-3.5 px-4 text-xs text-slate-500 font-semibold" dir="ltr">${(!isReadOnly || isViewed) ? (m.phone || '—') : '<span class="text-slate-300 select-none">••••••••</span>'}</td>
+            <td class="py-3.5 px-4 text-xs text-slate-500 font-semibold" dir="ltr">${phoneHtml}</td>
             <td class="py-3.5 px-4 text-xs font-bold text-slate-600">${turnMonth}</td>
             <td class="py-3.5 px-4">
               <div class="inline-flex items-center gap-0.5">
-                <span class="px-2 py-1 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-extrabold tracking-wider tabular-nums" dir="ltr">${m.memberCode ? formatMemberCode(m.memberCode) : '—'}</span>
+                <span class="px-2 py-1 rounded-lg bg-slate-100 text-slate-800 text-[11px] font-extrabold tracking-wider tabular-nums" dir="ltr">${!m.memberCode ? '—' : (appState.hideCodes && !appState.viewAsMemberId ? '••••••' : formatMemberCode(m.memberCode))}</span>
                 <button type="button" data-copy-code="${m.id}" title="نسخ الكود" class="copy-code-btn p-1.5 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50 transition-all"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
                 <button type="button" data-share-code="${m.id}" title="إرسال الكود على واتساب" class="share-code-btn p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition-all"><i data-lucide="send" class="w-3.5 h-3.5"></i></button>
                 <button type="button" data-regen-code="${m.id}" title="تجديد الكود" class="regen-code-btn p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition-all"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i></button>
@@ -1264,8 +1305,15 @@
           const turnMonth = getPeriodLabel(circle, m.turn - 1);
           const isViewed = appState.viewAsMemberId === m.id;
           const score = getCommitmentScore(circle, m);
-          const phoneText = (!isReadOnly || isViewed) ? (m.phone || 'من غير رقم') : '••••••••';
-          const codeText = m.memberCode ? formatMemberCode(m.memberCode) : '—';
+          const phoneHtml = !isReadOnly
+            ? (m.phone
+                ? `<span class="truncate" dir="ltr">${m.phone}</span>`
+                : `<button type="button" data-edit-member="${m.id}" class="edit-member-btn text-indigo-700 font-extrabold underline underline-offset-2">أضف رقم</button>`)
+            : (isViewed ? `<span class="truncate" dir="ltr">${m.phone || 'من غير رقم'}</span>` : `<span dir="ltr">••••••••</span>`);
+          const nameHtml = isReadOnly
+            ? `<span class="font-extrabold text-slate-900 text-sm truncate">${m.name}</span>`
+            : `<button type="button" data-edit-member="${m.id}" class="edit-member-btn font-extrabold text-slate-900 text-sm truncate">${m.name}</button>`;
+          const codeText = !m.memberCode ? '—' : (appState.hideCodes && !appState.viewAsMemberId ? '••••••' : formatMemberCode(m.memberCode));
           const payLabel = state === 'full' ? 'دفع' : state === 'part' ? `كمّل (${formatCurrency(info.remaining)})` : 'لم يدفع';
 
           return `
@@ -1274,13 +1322,13 @@
                 <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl shrink-0 font-extrabold text-xs ${isRecipient ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-700'}">${m.turn}</span>
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5 min-w-0">
-                    <span class="font-extrabold text-slate-900 text-sm truncate">${m.name}</span>
+                    ${nameHtml}
                     ${isRecipient ? '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-extrabold">صاحب القبض</span>' : ''}
                   </div>
                   <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-semibold text-slate-500">
                     <span class="inline-flex items-center gap-1 min-w-0">
                       <i data-lucide="phone" class="w-3 h-3 text-slate-500 shrink-0"></i>
-                      <span class="truncate" dir="ltr">${phoneText}</span>
+                      ${phoneHtml}
                     </span>
                     <span class="text-slate-300">|</span>
                     <span class="whitespace-nowrap">قبض: <span class="text-slate-800 font-bold">${turnMonth}</span></span>
@@ -1323,6 +1371,20 @@
           `;
         }).join('');
       }
+    }
+
+    function renderSetupHint() {
+      const el = document.getElementById('members-setup-hint');
+      if (!el) return;
+      const circle = getActiveCircle();
+      if (!circle || appState.viewAsMemberId) { el.classList.add('hidden'); return; }
+      let hidden = false;
+      try { hidden = localStorage.getItem('gam3eya_hint_hidden_' + circle.id) === '1'; } catch (_) {}
+      const placeholders = (circle.members || []).filter((m) => /^مشترك\s*\d+\s*$/.test(String(m.name || '').trim()));
+      if (hidden || placeholders.length === 0) { el.classList.add('hidden'); return; }
+      const namesEl = document.getElementById('members-setup-hint-names');
+      if (namesEl) namesEl.textContent = placeholders.map((m) => m.name).join('، ');
+      el.classList.remove('hidden');
     }
 
     function renderSchedule() {
@@ -1774,6 +1836,7 @@
       renderCircleSelector();
       renderKPIsAndBanner();
       renderMembersTable();
+      renderSetupHint();
       renderSchedule();
       renderAnalytics();
       renderActivityLog();
@@ -1782,6 +1845,7 @@
         if (isReadOnly) el.classList.add('hidden');
         else el.classList.remove('hidden');
       });
+      applyMemberViewChrome();
       const mvBanner = document.getElementById('member-view-banner');
       if (isReadOnly) {
         const circle = getActiveCircle();
@@ -1792,6 +1856,24 @@
         mvBanner.classList.add('hidden');
       }
       if (window.lucide) window.lucide.createIcons();
+    }
+
+    function applyMemberViewChrome() {
+      const isReadOnly = Boolean(appState.viewAsMemberId);
+      const tabs = document.getElementById('main-tabs');
+      if (tabs) {
+        tabs.querySelectorAll('.tab-btn').forEach((btn) => {
+          const keep = !isReadOnly || btn.dataset.tab === 'payments';
+          btn.classList.toggle('hidden', !keep);
+        });
+      }
+      if (isReadOnly) {
+        switchTab('payments');
+        const late = document.getElementById('late-alert-banner');
+        if (late) late.classList.add('hidden');
+        const tabs2 = document.getElementById('main-tabs');
+        if (tabs2) tabs2.querySelectorAll('.tab-btn').forEach((btn) => { if (btn.dataset.tab !== 'payments') btn.classList.add('hidden'); });
+      }
     }
 
     function switchTab(tabName) {
@@ -1807,6 +1889,9 @@
           ? 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition-all'
           : 'tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-all';
       });
+      if (appState.viewAsMemberId) {
+        document.querySelectorAll('.tab-btn').forEach((btn) => { if (btn.dataset.tab !== 'payments') btn.classList.add('hidden'); });
+      }
       if (tabName === 'analytics') renderAnalytics();
     }
 
@@ -2082,8 +2167,48 @@
       });
 
       // Add Member Modal
-      document.getElementById('open-add-member-btn').addEventListener('click', () => {
+      const openAddMemberModal = () => {
         document.getElementById('add-member-modal').classList.remove('hidden');
+        setTimeout(() => { const f = document.getElementById('new-member-name'); if (f) f.focus(); }, 60);
+      };
+      document.getElementById('open-add-member-btn').addEventListener('click', openAddMemberModal);
+      const addRowBtn = document.getElementById('add-member-row-btn');
+      if (addRowBtn) addRowBtn.addEventListener('click', openAddMemberModal);
+      const hintCloseBtn = document.getElementById('members-setup-hint-close');
+      if (hintCloseBtn) hintCloseBtn.addEventListener('click', () => {
+        const c = getActiveCircle();
+        if (c) { try { localStorage.setItem('gam3eya_hint_hidden_' + c.id, '1'); } catch (_) {} }
+        const hint = document.getElementById('members-setup-hint');
+        if (hint) hint.classList.add('hidden');
+      });
+      const codesBtn = document.getElementById('toggle-codes-btn');
+      const paintCodesBtn = () => {
+        if (!codesBtn) return;
+        codesBtn.innerHTML = appState.hideCodes
+          ? '<i data-lucide="eye" class="w-4 h-4"></i><span>إظهار الأكواد</span>'
+          : '<i data-lucide="eye-off" class="w-4 h-4"></i><span>إخفاء الأكواد</span>';
+        if (window.lucide) window.lucide.createIcons();
+      };
+      paintCodesBtn();
+      if (codesBtn) codesBtn.addEventListener('click', () => {
+        appState.hideCodes = !appState.hideCodes;
+        try { localStorage.setItem('gam3eya_hide_codes', appState.hideCodes ? '1' : '0'); } catch (_) {}
+        paintCodesBtn();
+        renderAll();
+        showToast(appState.hideCodes ? 'الأكواد متخفية من الشاشة' : 'الأكواد ظاهرة تاني');
+      });
+      const kpiEditBtn = document.getElementById('kpi-installment-edit');
+      if (kpiEditBtn) kpiEditBtn.addEventListener('click', () => {
+        const btn = document.getElementById('open-circle-settings-btn');
+        if (btn) btn.click();
+      });
+      let addAnother = false;
+      const saveAnotherBtn = document.getElementById('add-member-save-another');
+      if (saveAnotherBtn) saveAnotherBtn.addEventListener('click', () => {
+        addAnother = true;
+        const form = document.getElementById('add-member-form');
+        if (form && form.requestSubmit) form.requestSubmit();
+        else if (form) form.dispatchEvent(new Event('submit', { cancelable: true }));
       });
       document.getElementById('add-member-form').addEventListener('submit', (e) => {
         e.preventDefault();
@@ -2105,9 +2230,21 @@
         });
         saveState();
         renderAll();
-        e.target.reset();
-        document.getElementById('add-member-modal').classList.add('hidden');
-        showToast(`تمت إضافة ${name} للجمعية`);
+        const keepOpen = addAnother;
+        addAnother = false;
+        if (keepOpen) {
+          document.getElementById('new-member-name').value = '';
+          document.getElementById('new-member-phone').value = '';
+          document.getElementById('new-member-name').focus();
+          showToast(`تمت إضافة ${name} ✓ — ضيف اللي بعده`);
+        } else {
+          e.target.reset();
+          document.getElementById('add-member-modal').classList.add('hidden');
+          showToast(`تمت إضافة ${name} ✓`);
+          const rows = document.querySelectorAll('#members-table-body tr');
+          const lastRow = rows[rows.length - 1];
+          if (lastRow) lastRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
       });
 
       // Swap Modal
