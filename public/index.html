@@ -257,6 +257,7 @@
         </div>
         <div id="kpi-payout-total" class="text-xl sm:text-2xl font-extrabold text-slate-900 tabular-nums">0 ج.م</div>
         <div id="kpi-members-count" class="text-xs text-slate-500 mt-1 font-semibold">0 مشترك</div>
+        <div id="kpi-payout-sub" class="text-[11px] mt-1 font-extrabold tabular-nums text-slate-500"></div>
       </div>
 
       <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
@@ -322,7 +323,7 @@
             <p class="text-xs font-bold text-amber-800">قبض <span id="banner-month-name">الشهر 1</span></p>
             <p class="text-base sm:text-lg font-extrabold text-slate-900">
               المستحق للقبض: <span id="banner-recipient-name" class="text-indigo-700">—</span>
-              <span class="text-sm font-bold text-slate-600">(<span id="banner-payout-amount" class="tabular-nums">0 ج.م</span>)</span>
+              <span id="banner-payout-amount" class="text-sm font-bold tabular-nums text-slate-600">0 ج.م</span>
             </p>
             <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
               <span id="banner-collected" class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold tabular-nums"></span>
@@ -1062,8 +1063,23 @@
       const isDelivered = Boolean(circle.payoutDelivered && circle.payoutDelivered[mIdx]);
       const arrearsTotal = getTotalArrears(circle, mIdx);
 
+      const remainingPayout = Math.max(0, payoutTotal - collectedAmount);
+
       document.getElementById('kpi-payout-total').textContent = formatCurrency(payoutTotal);
       document.getElementById('kpi-members-count').textContent = `${count} مشترك (${totalShares} سهم)`;
+
+      // كارت قيمة القبض الشهري: يعرض المحصّل فعلاً والمتبقي، متسق مع باقي الإجماليات
+      const payoutSub = document.getElementById('kpi-payout-sub');
+      if (payoutSub) {
+        if (payoutTotal > 0) {
+          const remainingHtml = remainingPayout > 0
+            ? `<span class="text-rose-700">فاضل ${formatCurrency(remainingPayout)}</span>`
+            : `<span class="text-emerald-700">مكتمل ✓</span>`;
+          payoutSub.innerHTML = `<span class="text-emerald-700">اتحصّل ${formatCurrency(collectedAmount)}</span><span class="text-slate-400"> · </span>${remainingHtml}`;
+        } else {
+          payoutSub.textContent = '';
+        }
+      }
       document.getElementById('kpi-installment').textContent = formatCurrency(circle.installment);
       document.getElementById('kpi-duration').textContent = `المدة: ${count} ${getFreqUnitLabel(circle)}`;
       document.getElementById('kpi-recipient-name').textContent = recipient ? recipient.name : 'غير محدد';
@@ -1093,7 +1109,18 @@
       document.getElementById('current-month-label').textContent = `${getFreqUnitLabel(circle)} ${mIdx + 1} (${monthName})`;
       document.getElementById('banner-month-name').textContent = `${getFreqUnitLabel(circle)} ${mIdx + 1} — ${monthName}`;
       document.getElementById('banner-recipient-name').textContent = recipient ? recipient.name : '—';
-      document.getElementById('banner-payout-amount').textContent = formatCurrency(payoutTotal);
+      // المستحق للقبض: المتبقي على الأعضاء فعلاً، وأصل المبلغ للتوضيح
+      const payoutAmountEl = document.getElementById('banner-payout-amount');
+      if (payoutTotal <= 0) {
+        payoutAmountEl.textContent = formatCurrency(0);
+        payoutAmountEl.className = 'text-sm font-bold tabular-nums text-slate-600';
+      } else if (remainingPayout > 0) {
+        payoutAmountEl.textContent = `(فاضل ${formatCurrency(remainingPayout)} من أصل ${formatCurrency(payoutTotal)})`;
+        payoutAmountEl.className = 'text-sm font-bold tabular-nums text-rose-700';
+      } else {
+        payoutAmountEl.textContent = `(اتحصّل بالكامل ${formatCurrency(payoutTotal)})`;
+        payoutAmountEl.className = 'text-sm font-bold tabular-nums text-emerald-700';
+      }
 
       const collectedChip = document.getElementById('banner-collected');
       if (collectedChip) collectedChip.textContent = `اتحصّل ${formatCurrency(collectedAmount)} من ${formatCurrency(payoutTotal)}`;
