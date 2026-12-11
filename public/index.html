@@ -2673,5 +2673,49 @@
       }
     });
   </script>
+  <footer class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 pt-4 text-center">
+    <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-[11px] sm:text-xs font-bold text-slate-500">
+      <a href="/privacy" class="underline hover:text-indigo-600">سياسة الخصوصية</a>
+      <span class="text-slate-300">•</span>
+      <button type="button" id="delete-account-btn" class="underline hover:text-rose-600">احذف حسابي وبياناتي</button>
+    </div>
+    <p class="mt-2 text-[10px] text-slate-400 font-semibold">جمعيتي مجاني، ومفيش إعلانات ولا تتبع.</p>
+  </footer>
+  <script>
+  (function () {
+    var btn = document.getElementById('delete-account-btn');
+    if (!btn) return;
+    btn.addEventListener('click', async function () {
+      var token = null;
+      try { token = localStorage.getItem('gameya_jwt_token'); } catch (_) {}
+      if (!token) {
+        alert('سجّل دخول الأول، وبعدها تقدر تحذف حسابك من هنا.');
+        return;
+      }
+      var first = confirm('هيتمسح حسابك وكل الجمعيات اللي انت عاملها على السيرفر:\n- اسمك وبريدك وكلمة السر\n- أسماء المشتركين وأرقامهم\n- سجل المدفوعات والمتأخرات\n\nكود العضو ولينك المتابعة بتوع المشتركين هيبقوا مش شغالين.\nأي ملف نسخة احتياطية حمّلته على موبايلك مش هيتأثر.\n\nنكمل؟');
+      if (!first) return;
+      var typed = prompt('اكتب كلمة «احذف» بالظبط للتأكيد النهائي:');
+      if (typed === null) return;
+      if (typed.trim() !== 'احذف') {
+        alert('مكتبتش الكلمة، فممسحتش حاجة.');
+        return;
+      }
+      try {
+        var res = await fetch('/api/account/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+          body: JSON.stringify({ confirm: 'احذف' })
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) throw new Error(data.error || 'تعذر الحذف');
+        try { localStorage.removeItem('gameya_jwt_token'); } catch (_) {}
+        alert('تم حذف حسابك وكل بيانات جمعياتك من السيرفر.');
+        location.reload();
+      } catch (err) {
+        alert('معلش، الحذف متمش: ' + (err && err.message ? err.message : 'خطأ غير معروف'));
+      }
+    });
+  })();
+  </script>
 </body>
-  </html>
+        </html>
