@@ -558,6 +558,39 @@ function authMiddleware(req, res, next) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Privacy policy page + account deletion.
+// public/privacy.html is the policy itself; /privacy is a short alias for the
+// footer link. Deletion removes the organizer account and every circle it owns,
+// so member codes and follow links stop working at the same moment.
+// ---------------------------------------------------------------------------
+const PRIVACY_FILE = path.join(__dirname, 'public', 'privacy.html');
+app.get('/privacy', (req, res) => res.sendFile(PRIVACY_FILE));
+
+async function dbDeleteUser(userId) {
+  if (pgPool) {
+    await pgPool.query('DELETE FROM circles WHERE user_id = $1', [userId]);
+    await pgPool.query('DELETE FROM users WHERE id = $1', [userId]);
+  } else {
+    sqliteDb.prepare('DELETE FROM circles WHERE user_id = ?').run(userId);
+    sqliteDb.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  }
+}
+
+app.post('/api/account/delete', authMiddleware, async (req, res) => {
+  try {
+    const confirm = String((req.body && req.body.confirm) || '').trim();
+    if (confirm !== 'احذف') {
+      return res.status(400).json({ error: 'التأكيد ناقص. اكتب كلمة «احذف» علشان نكمل.' });
+    }
+    await dbDeleteUser(req.user.id);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'تعذر حذف الحساب، جرّب تاني' });
+  }
+});
+
 app.post('/api/auth/register', async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
